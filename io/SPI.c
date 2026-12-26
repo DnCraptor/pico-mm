@@ -203,7 +203,8 @@ void fun_spi(void)
     } inbuff, outbuff;
     inbuff.aTxBuffer = 0;
     outbuff.aTxBuffer = getinteger(ep);
-    if (ExtCurrentConfig[SPI0TXpin] < EXT_COM_RESERVED)
+    // 99 = no pin set, as SPI CLOSE leaves it: past the end of ExtCurrentConfig
+    if (SPI0TXpin == 99 || ExtCurrentConfig[SPI0TXpin] < EXT_COM_RESERVED)
         error("Not open");
     SPI_MasterTransfer(0, &outbuff, &inbuff, 1);
     iret = inbuff.aTxBuffer;
@@ -320,7 +321,7 @@ void fun_spi2(void)
     } inbuff, outbuff;
     inbuff.aTxBuffer = 0;
     outbuff.aTxBuffer = getinteger(ep);
-    if (ExtCurrentConfig[SPI1TXpin] < EXT_COM_RESERVED)
+    if (SPI1TXpin == 99 || ExtCurrentConfig[SPI1TXpin] < EXT_COM_RESERVED)
         error("Not open");
     SPI_MasterTransfer(1, &outbuff, &inbuff, 1);
     iret = inbuff.aTxBuffer;

@@ -18,7 +18,8 @@
      frame at 1,023,000 a second (frank-apple's).
    - The keyboard: the character the firmware's layout (OPTION KEYBOARD) makes of a key is what the Apple is given; Return, Esc, Tab, Backspace (the left
      arrow, as on an Apple), Delete (DELETE) and the arrows as the Apple's. The Apple //e's Caps Lock is down at the start, as programs of the time want
-     capitals: the PC's Caps Lock key lets it up and puts it down again, and with it up, Shift makes the capitals. A key held repeats as an Apple's does.
+     capitals: the PC's Caps Lock key lets it up and puts it down again, and with it up, Shift makes the capitals. The PicoCalc's CapsLk does so too,
+     told by the letters it sends (picocalc_caps). A key held repeats as an Apple's does.
      The left Alt and Windows keys are the Open Apple key (button 0), the right ones the Closed Apple (button 1). frank-apple's keys: F11 the disk menu,
      F12 held runs as fast as it can, Scroll Lock does so until pressed again, F9 shows the speed; Ctrl+Alt+Delete starts the Apple again from cold.
      Ctrl+Pause (Ctrl+Break) is Ctrl+Reset: with the left Alt (Open Apple) held too, a //e starts again from cold. F10 changes MII's colour sets: NTSC,
@@ -480,6 +481,34 @@ static uint8_t apple_key(int c, int mods) {
     return (uint8_t)c;
 }
 
+/* The PicoCalc's CapsLk is not in the report: its keyboard keeps it, and sends the letters as capitals while it is on, until CapsLk is pressed again or
+   Shift is, which lets it go too. So there (the one 320 x 320 screen) a letter without Shift tells it: when its case is not what the last letters and
+   Shift leave, CapsLk has been pressed, and the Apple's Caps Lock goes up or down. Not with Alt, which has it send capitals too, nor with Ctrl. (CapsLk
+   and then Shift with nothing typed between them cannot be seen.) Each frame, with c the key that has just gone down, or 0 */
+static bool picocalc_capslk;                    /* the keyboard's CapsLk */
+static bool on_picocalc(void) { return !mode3 && video.width == 320 && video.height == 320; }
+static void picocalc_caps(int c, int mods) {
+    if(!on_picocalc()) return;
+    if(mods & M_SHIFT) picocalc_capslk = false;
+    if((mods & (M_SHIFT | M_CTRL | M_LALT | M_RALT)) || !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) || (c <= 'Z') == picocalc_capslk) return;
+    picocalc_capslk = !picocalc_capslk;
+    caps = !caps;
+}
+
+/* What its CapsLk is as the Apple starts, so that the Apple starts in capitals with it on or off: bit 5 of register 4 of the keyboard's chip (I2C2, 0x1F).
+   The firmware asks that chip for the keys in poll(), and takes each answer in a poll() 2 ms on, so it is read when no answer is awaited: 25 ms without a
+   poll() has the next one ask, or take what it had asked for; six, 3 ms apart, see its pass over (4 keys at most), and it does not ask again for 20 ms */
+static void picocalc_caps_start(void) {
+    static const uint8_t reg = 4;
+    uint8_t r[2] = { 0, 0 };
+    if(!on_picocalc()) return;
+    cmm2->delay_us(25000);
+    for(int i = 0; i < 6; i++) { cmm2->poll(); cmm2->delay_us(3000); }
+    if(cmm2->i2c_xfer(1, 0x1F, &reg, 1, NULL, 0, 1) != 0) return;
+    cmm2->delay_us(2500);                       /* (its answer is 2 ms coming) */
+    if(cmm2->i2c_xfer(1, 0x1F, NULL, 0, r, 2, 1) == 0) picocalc_capslk = (r[0] & 0x20) != 0;
+}
+
 /* a key going down: frank-apple's F-keys, the disk menu's keys while it is up, else the Apple's (main.c's process_keyboard) */
 static void colour_next(void);
 static void key_down(uint8_t key) {
@@ -599,6 +628,7 @@ static void keyboard_frame(void) {
         keypad = raw[i] >= H_KP1 && raw[i] <= H_KP0;   /* (the keypad's joystick keys are not keys) */
         break;
     }
+    picocalc_caps(c != last ? c : 0, mods);
     if(c != last) {
         last = c;
         clear_held_key();
@@ -788,6 +818,7 @@ int main(int argc, char **argv) {
     }
     mii_reset(&g_mii, true);
     mii_ready = true;
+    picocalc_caps_start();
     sound_start();
     /* the pace: by the display's frames when they come at 60 a second (640x480), an Apple frame each, drawn as the display's frame starts and so ahead of
        its scan; else by the clock */

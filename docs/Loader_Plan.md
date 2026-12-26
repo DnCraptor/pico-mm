@@ -151,7 +151,7 @@ The layout is the CMM2's (`cmm2img.h:69-85`, Appendix B of the CMM2 manual): a 6
 
 | Field | CMM2 | PicoMite |
 |---|---|---|
-| magic | `CMM2IMG\0` | `PICOIMG\0`. Each firmware refuses the other's files with "Not a loadable program". |
+| magic | `CMM2IMG\0` | `PICOIMG\0`. Each firmware refuses the other's files, and says which machine they are for (up to the PicoMite's 8.00.00RC8 and the CMM2's 8.00.00RC6, "Not a loadable program"). |
 | link_base | 0xD1800000 | 0x11000000 |
 | kind | 1 app, 2 module | the same |
 | flags | bit 0 G2, bit 1 VRAM | bit 0 **needs PSRAM**; bit 2 **has MOVT relocations**, so it can only be moved by a multiple of 64 KB (see below) |
@@ -239,7 +239,7 @@ The rule is the CMM2's: no service raises an MMBasic error. Each returns a statu
 
 | Group | Services (CMM2 names) | PicoMite implementation | Phase |
 |---|---|---|---|
-| Console | con_putc, con_puts, con_getc, con_screen | Output as PRINT does: serial plus the screen console. `con_screen(0)` sends it to serial only. `con_getc` pops `ConsoleRxBuf` directly, not through `MMInkey`, which calls `CheckAbort` (PicoMite.c:1214). | 1 |
+| Console | con_putc, con_puts, con_getc, con_screen | Output as PRINT does: serial plus the screen console. `con_screen(0)` sends it to serial only, and the firmware's own messages with it until the program ends (`OptionConsole`). `con_getc` pops `ConsoleRxBuf` directly, not through `MMInkey`, which calls `CheckAbort` (PicoMite.c:1214). | 1 |
 | Time | micros, delay_us, datetime | `time_us_64()`. `delay_us` waits in chunks of at most 10 ms, calling the poll body between them. The RTC fields MMBasic keeps. | 1 |
 | System | poll, leave, cpu_hz, break_take, alloc, release | `poll` (4.5). `alloc` is `GetMemoryNull`, tracked (64 blocks) and freed at the end. | 1 |
 | Pure helpers | mem_copy, mem_fill, mem_move, libm | Called directly, without the veneer (they touch neither flash nor MMBasic state): `memcpy`, `memset`, `memmove`, and libm from the firmware's DCP-accelerated `__wrap_` functions. | 1 / 3 |

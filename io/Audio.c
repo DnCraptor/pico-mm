@@ -153,9 +153,9 @@ commands and functions
  ********************************************************************************************************************************************/
 
 // define the PWM output frequency for making a tone
-const char *const PlayingStr[] = {"PAUSED TONE", "PAUSED FLAC", "PAUSED MP3", "PAUSED SOUND", "PAUSED MOD", "PAUSED ARRAY", "PAUSED WAV", "PAUSED SAMPLE", "PAUSED BBC", "OFF",
+const char *const PlayingStr[] = {"PAUSED TONE", "PAUSED FLAC", "PAUSED MP3", "PAUSED SOUND", "PAUSED MOD", "PAUSED ARRAY", "PAUSED WAV", "PAUSED SAMPLE", "PAUSED BBC", "PAUSED TTS", "OFF",
 								  "OFF", "TONE", "SOUND", "WAV", "FLAC", "MP3",
-								  "MIDI", "", "MOD", "STREAM", "ARRAY", "SAMPLE", "", "BBC", "PAUSED PCM", "PCM", "PROGRAM"};
+								  "MIDI", "", "MOD", "STREAM", "ARRAY", "SAMPLE", "", "BBC", "PAUSED PCM", "PCM", "PROGRAM", "TTS"};
 volatile unsigned char PWM_count = 0;
 volatile float PhaseM_left, PhaseM_right;
 volatile uint64_t SoundPlay;
@@ -706,6 +706,7 @@ static inline void i2sconvert(int16_t *fbuff, int16_t *sbuff, int count)
 	}
 }
 #ifdef LOADER
+#include "Loader.h"
 /* A loadable program's sound (docs/Loader_Plan.md 4.8): a 16-bit stereo stream that the program's fill makes, played
    through the two swing buffers as PLAY ARRAY's. Each time the wrap interrupt moves to the other buffer it pends
    AppSoundIRQ (advance_swing_buffer, SDCard.c), a spare interrupt at the lowest priority, whose handler has fill make
@@ -730,13 +731,13 @@ static void AppSoundMake(int b)
 static void AppSoundRefill(void)
 {
 	int s = swingbuf; // the buffer playing: the other one is made
-	if (CurrentlyPlaying != P_APP || AppFill == NULL || s == 0 || s == nextbuf)
+	if (CurrentlyPlaying < P_APP || AppFill == NULL || s == 0 || s == nextbuf)
 		return;
 	AppSoundMake(3 - s);
 	nextbuf = s; // (s, not swingbuf read again: if the wrap interrupt has moved on meanwhile, it has pended this again)
 }
-/* the rate in Hz, or -1 no output for it (no OPTION AUDIO, a VS1053), -2 sound already playing, -3 no room */
-int AppSoundStart(void (*fill)(int16_t *buf, uint32_t frames))
+/* the rate in Hz, or -1 no output for it (no OPTION AUDIO, a VS1053), -2 sound already playing, -3 no room. as: P_APP, or P_TTS */
+int AppSoundBegin(void (*fill)(int16_t *buf, uint32_t frames), int as)
 {
 	/* (with OPTION AUDIO BLUETOOTH the speaker's encoder takes the samples, bt_audio_pull: it steps the same two
 	   buffers, so it pends the refill as the wrap interrupt does) */
@@ -776,7 +777,7 @@ int AppSoundStart(void (*fill)(int16_t *buf, uint32_t frames))
 	swingbuf = 1;
 	nextbuf = 1;
 	ppos = 0;
-	CurrentlyPlaying = P_APP;
+	CurrentlyPlaying = as;
 	irq_set_priority(PWM_IRQ_WRAP, PICO_LOWEST_IRQ_PRIORITY - 0x10); // (D8: above the refill)
 	irq_clear(AppSoundIRQ);
 	irq_set_enabled(AppSoundIRQ, !AppHeld);
@@ -784,19 +785,37 @@ int AppSoundStart(void (*fill)(int16_t *buf, uint32_t frames))
 	pwm_set_enabled(AUDIO_SLICE, true);
 	if (AUDIO_SIGNED16)
 		return 44100; // (I2S: the PIO's clock divider makes it)
+#ifdef PICOMITEPICOCALC
+	if (AudioTwice)
+		return (int)((Option.CPU_Speed * 1000u) / (2u * (AUDIO_WRAP + 1u))); // (a sample every second wrap)
+#endif
 	return (int)((Option.CPU_Speed * 1000u) / (AUDIO_WRAP + 1u)); // (PWM: a sample each wrap)
+}
+int AppSoundStart(void (*fill)(int16_t *buf, uint32_t frames))
+{
+	return AppSoundBegin(fill, P_APP);
 }
 void AppSoundStop(void)
 {
-	if (AppSoundIRQ >= 0)
-	{
-		irq_set_enabled(AppSoundIRQ, false);
-		irq_clear(AppSoundIRQ);
-	}
-	if (CurrentlyPlaying == P_APP)
-		CloseAudio(1); // (the wrap interrupt stopped, the buffers freed)
+	if (CurrentlyPlaying == P_APP) // (not PLAY TTS's: a USER module that ends may leave it speaking)
+		CloseAudio(1);			   // (the wrap interrupt stopped, the buffers freed)
+}
+/* the refills stopped, before the wrap interrupt is (StopAudio) */
+static void AppSoundOff(void)
+{
+	irq_set_enabled(AppSoundIRQ, false);
+	irq_clear(AppSoundIRQ);
 	AppFill = NULL;
 	irq_set_priority(PWM_IRQ_WRAP, PICO_LOWEST_IRQ_PRIORITY); // (BASIC's PLAY's)
+	if (CurrentlyPlaying != P_APP)
+		TTSStopped();
+}
+/* PLAY TTS has said all it had, and the two buffers have been heard: the end, as audio_checks makes a WAV file's */
+void AppSoundEnd(void)
+{
+	playreadcomplete = 1;
+	bcount[1] = bcount[2] = 0;
+	audio_checks();
 }
 void AppSoundHold(int hold)
 {
@@ -955,6 +974,11 @@ int AudioCurrentRate = 0; // active PWM/I2S audio rate in Hz (-1 = idle); kept
 						  // re-derived after a runtime CPU clock change.
 static void apply_audio_rate(int rate)
 {
+#ifdef PICOMITEPICOCALC
+	AudioTwice = AUDIO_PWM && rate <= 48000; // (Audio.h; above that the PWM would have fewer steps than a sample's 4096)
+	if (AudioTwice)
+		rate *= 2;
+#endif
 	AUDIO_WRAP = (Option.CPU_Speed * 1000) / rate - 1;
 	pwm_set_wrap(AUDIO_SLICE, AUDIO_WRAP);
 	if (AUDIO_PWM)
@@ -1917,6 +1941,13 @@ void MIPS16 cmd_play(void)
 		usertable = dd;
 		return;
 	}
+#ifdef LOADER
+	if ((tp = checkstring(cmdline, (unsigned char *)"TTS")))
+	{
+		cmd_tts(tp);
+		return;
+	}
+#endif
 	if (checkstring(cmdline, (unsigned char *)"NEXT"))
 	{
 		if (CurrentlyPlaying == P_FLAC || CurrentlyPlaying == P_WAV || CurrentlyPlaying == P_MP3 || CurrentlyPlaying == P_MIDI)
@@ -1977,6 +2008,10 @@ void MIPS16 cmd_play(void)
 			CurrentlyPlaying = P_PAUSE_BBC;
 		else if (CurrentlyPlaying == P_PCM)
 			CurrentlyPlaying = P_PAUSE_PCM;
+#ifdef LOADER
+		else if (CurrentlyPlaying == P_TTS)
+			CurrentlyPlaying = P_PAUSE_TTS;
+#endif
 		else
 			error("Nothing playing");
 		return;
@@ -2005,6 +2040,10 @@ void MIPS16 cmd_play(void)
 			CurrentlyPlaying = P_BBC;
 		else if (CurrentlyPlaying == P_PAUSE_PCM)
 			CurrentlyPlaying = P_PCM;
+#ifdef LOADER
+		else if (CurrentlyPlaying == P_PAUSE_TTS)
+			CurrentlyPlaying = P_TTS;
+#endif
 		else
 			error("Nothing to resume");
 		return;
@@ -3514,6 +3553,10 @@ Stop playing the music or toneb:
 void StopAudio(void)
 {
 
+#ifdef LOADER
+	if (AppFill != NULL)
+		AppSoundOff();
+#endif
 	if (CurrentlyPlaying != P_NOTHING)
 	{
 		int ramptime = 1000000 / PWM_FREQ - 1;
@@ -4171,7 +4214,7 @@ void audio_checks(void)
 			}
 			else
 				StopAudio();
-			if (wasPlaying != P_ARRAY && wasPlaying != P_SAMPLE && wasPlaying != P_TONE && wasPlaying != P_SOUND && wasPlaying != P_BBC && wasPlaying != P_PCM && WAV_fnbr)
+			if (wasPlaying < P_APP && wasPlaying != P_ARRAY && wasPlaying != P_SAMPLE && wasPlaying != P_TONE && wasPlaying != P_SOUND && wasPlaying != P_BBC && wasPlaying != P_PCM && WAV_fnbr)
 				FileClose(WAV_fnbr);
 			WAVcomplete = true;
 			if (WAVInterrupt != NULL) IntSignal();

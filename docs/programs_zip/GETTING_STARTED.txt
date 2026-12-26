@@ -7,7 +7,7 @@ Getting started with the programs for the PicoMite
    the folders B:/Doom, B:/nes and so on.
 
 3. Put the card in your Pico Computer 3, PicoCalc or other board, and switch
-   it on. It needs firmware V8.00.00RC7.
+   it on. It needs firmware V8.00.00RC8.
 
 4. Set up your network. At the prompt type:
 
@@ -40,5 +40,6 @@ README.txt has a few lines on every program, and the App User Guide
 (PicoMite_App_User_Guide.pdf, in the supplementary manuals zip posted with
 the firmware) has a chapter on each.
 
-ScummVM still needs games of your own, and Hexen its full game (roms.bas
-fetches the demo's four levels). The guide says where to get them.
+ScummVM still needs games of your own, Hexen its full game (roms.bas fetches
+the demo's four levels), and the Amiga player a Kickstart ROM and your disks.
+The guide says where to get them.

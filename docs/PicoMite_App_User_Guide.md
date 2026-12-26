@@ -2,7 +2,7 @@
 
 ## Introduction
 
-Your PicoComputer, PicoCalc or other RP2350 board with PSRAM can run much more than MMBasic. This guide covers the programs that come with the firmware: MicroPython, Doom, Heretic, Hexen, a NES emulator, a BBC Micro emulator, a ZX Spectrum emulator, a Commodore 64 emulator, an Apple //e emulator, a TRS-80 emulator, a Jupiter Ace emulator, a Dragon 32 and Dragon 64 emulator, an MSX and MSX2 emulator, an Acorn Atom emulator, an Acorn Electron emulator, CP/M on an emulated Z80, ScummVM for the LucasArts adventures, curl for fetching from the internet, an internet radio that also plays podcasts, a band that plays your songs, zip, unzip, gzip and tar for archives, the SQLite engine of MMBasic's SQL command, neural networks that name handwritten digits and what is in a picture, and the module of MMBasic's GIT command, which keeps a folder in step with GitHub. It tells you how to install each one, start it, use it and leave it.
+Your PicoComputer, PicoCalc or other RP2350 board with PSRAM can run much more than MMBasic. This guide covers the programs that come with the firmware: MicroPython, Doom, Heretic, Hexen, a NES emulator, a BBC Micro emulator, a ZX Spectrum emulator, a Commodore 64 emulator, an Apple //e emulator, a TRS-80 emulator, a Jupiter Ace emulator, a Dragon 32 and Dragon 64 emulator, an MSX and MSX2 emulator, an Acorn Atom emulator, an Acorn Electron emulator, a player for your own Amiga 500 disks, CP/M on an emulated Z80, ScummVM for the LucasArts adventures, curl for fetching from the internet, an internet radio that also plays podcasts, a band that plays your songs, zip, unzip, gzip and tar for archives, the SQLite engine of MMBasic's SQL command, neural networks that name handwritten digits and what is in a picture, and the module of MMBasic's GIT command, which keeps a folder in step with GitHub. It tells you how to install each one, start it, use it and leave it.
 
 You do not need to be a programmer to use any of them, apart from MicroPython. Most of them are built from the same sources as the Colour Maximite 2's programs, and the firmware lends them its files, display, keyboard, gamepads, mouse, sound, I/O pins and network, so they behave as they do there. The release notes (*New in V8: loadable programs on the PicoMitePC3*) and `tools/sdk/README.md` in the firmware's repository describe how to write programs of this kind yourself.
 
@@ -26,10 +26,12 @@ You do not need to be a programmer to use any of them, apart from MicroPython. M
 | Acorn Atom | Acorn's first home computer, of 1980: the emulator Atomulator, with AtoMMC's SD card, tapes and discs (bring the Atom's ROMs) | B:/atom |
 | Acorn Electron | Acorn's smaller brother of the BBC Micro, of 1983: the emulator esp32electron, with tapes, discs and cartridges (bring the Electron's ROMs) | B:/electron |
 | MSX | The MSX and the MSX2, the home computers many makers built to one standard from 1983: the emulator esp32msx, with cartridges and disks, and a free BIOS built in | B:/msx |
+| Amiga Player | Plays your own Amiga 500 game disks, .ipf and .adf, on a PicoComputer 3 (bring a Kickstart 1.3 and the disks) | B:/amigaplay |
 | CP/M | CP/M 2.2 on RunCPM, with CP/M's tools, Microsoft BASIC and assemblers | B:/cpm |
 | ScummVM | The LucasArts adventures, from Monkey Island to Full Throttle (bring your own games) | B:/quest |
 | curl | Fetches files and pages from the internet, and sends forms and data, over HTTP and HTTPS | B:/curl |
 | Internet Radio | Plays internet radio stations and podcasts through the board's own sound | B:/radio |
+| Internet Radio for the PicoCalc | The same stations and podcasts, with screens made for the PicoCalc's panel and keyboard | B:/radiocalc |
 | The Maximite Orchestra | Plays your songs with a band: you touch the chords and choose a style | B:/orchestra |
 | Archives | zip, unzip, gzip and tar: .zip, .gz and .tar files made, listed and extracted | B:/zip |
 | SQL | SQLite, the database engine of MMBasic's SQL command, with a sample database | B:/sql |
@@ -43,11 +45,11 @@ The programs run on five builds of the firmware, each with PSRAM:
 <!-- widths: 27,34,39 -->
 | Firmware | Boards | What runs |
 |---|---|---|
-| PicoMitePC3 | The PicoComputer 3, the PicoComputer 2 and the Olimex RP2350pc | All of them. The Wi-Fi is the PicoComputer 3's module, or a USB Wi-Fi adapter on the PicoComputer 2 and the RP2350pc, which have no module |
-| PicoMiteHDMIUSB | A board with HDMI and PSRAM, once the PSRAM is enabled with `OPTION PSRAM PIN` | All but those that need Wi-Fi: curl, the internet radio, roms.bas and GIT |
-| PicoMiteHDMIUSBWEB | The PicoComputer 2, or another board with HDMI and PSRAM, with a USB Wi-Fi adapter | All of them: it is the PicoMiteHDMIUSB with Wi-Fi, from V8.00.00RC7 |
-| PicoMitePicoCalc | The PicoCalc | All but the BBC Micro, CP/M, the TRS-80 and The Maximite Orchestra (see *The PicoCalc*) |
-| WebMiteRP2350USB | An RP2350B board with Wi-Fi and PSRAM, an LCD panel and a USB keyboard | As the PicoCalc, with a buffered panel (see below) |
+| PicoMitePC3 | The PicoComputer 3, the PicoComputer 2 and the Olimex RP2350pc | All of them but radiocalc.app, which is for the PicoCalc only. The Wi-Fi is the PicoComputer 3's module, or a USB Wi-Fi adapter on the PicoComputer 2 and the RP2350pc, which have no module |
+| PicoMiteHDMIUSB | A board with HDMI and PSRAM, once the PSRAM is enabled with `OPTION PSRAM PIN` | All but those that need Wi-Fi: curl, the internet radio, roms.bas and GIT. The Amiga Player has not been tried |
+| PicoMiteHDMIUSBWEB | The PicoComputer 2, or another board with HDMI and PSRAM, with a USB Wi-Fi adapter | All of them but radiocalc.app: it is the PicoMiteHDMIUSB with Wi-Fi, from V8.00.00RC7. The Amiga Player has not been tried |
+| PicoMitePicoCalc | The PicoCalc | All but the BBC Micro, CP/M, the TRS-80 and The Maximite Orchestra (see *The PicoCalc*). The Amiga Player has not been tried |
+| WebMiteRP2350USB | An RP2350B board with Wi-Fi and PSRAM, an LCD panel and a USB keyboard | As the PicoCalc, but not radiocalc.app, with a buffered panel (see below) |
 
 The programs that need Wi-Fi, curl, the internet radio, roms.bas and GIT, need `OPTION WIFI` set too. A USB Wi-Fi adapter is a Raspberry Pi Pico W or Pico 2 W running the adapter's firmware, which comes with the PicoMite's, plugged into the board's USB host port: the PicoMite User Manual's *The USB Wi-Fi Adapter* says how to make one. To a program it is the same as the module. curl and the internet radio have been run through one on a PicoComputer 2, with the PicoMiteHDMIUSBWEB and with the PicoMitePC3. The PicoMiteHDMIUSBWEB finds a PicoComputer 2's PSRAM at its first start and enables it; on the original PicoComputer, which has none, it has Wi-Fi but cannot run the programs.
 
@@ -66,6 +68,7 @@ The speeds in this guide were measured on a PicoComputer 3 at 315 MHz, unless th
 | zip, unzip, gzip, tar, ZX Spectrum | V8.00.00b6 or later |
 | CP/M, Commodore 64 | V8.00.00b7 or later |
 | Internet Radio | V8.00.00RC2 or later, PicoMitePC3, PicoMitePicoCalc or WebMiteRP2350USB; PicoMiteHDMIUSBWEB from V8.00.00RC7 |
+| Internet Radio for the PicoCalc | V8.00.00RC8, PicoMitePicoCalc. It has not been tried with earlier firmware |
 | The Maximite Orchestra | V8.00.00RC6 or later, PicoMitePC3 (PicoMiteHDMIUSB and PicoMiteHDMIUSBWEB not tried) |
 | Apple //e, TRS-80 | V8.00.00RC2 or later |
 | Jupiter Ace | V8.00.00RC5 or later |
@@ -73,6 +76,7 @@ The speeds in this guide were measured on a PicoComputer 3 at 315 MHz, unless th
 | Acorn Atom | V8.00.00RC6 or later |
 | Acorn Electron | V8.00.00RC5 or later |
 | MSX | V8.00.00RC5 or later |
+| Amiga Player | V8.00.00RC8, PicoMitePC3. It has not been tried with earlier firmware or on the other builds |
 | Neural Networks | V8.00.00RC5 or later (nn_digits.bas: any V8.00.00 with PSRAM) |
 | GIT | V8.00.00RC6 or later, PicoMitePC3, PicoMitePicoCalc or WebMiteRP2350USB; PicoMiteHDMIUSBWEB from V8.00.00RC7 |
 | All but the BBC Micro, CP/M, the TRS-80 and The Maximite Orchestra, on the PicoCalc | PicoMitePicoCalc (the Back Shed forum's, or a release after V8.00.00b6) |
@@ -110,7 +114,7 @@ Some of the emulators need files that cannot come with them, as they are still c
 | Hexen | The game data of its demo, with four levels |
 | MSX | The BIOS and BASIC of an MSX and of an MSX2, and a disk ROM. The emulator then starts in MSX BASIC |
 
-It also copies the GIT command's files to `A:/git`, if they are not there, as GIT looks for its certificates on that drive. An emulator whose folder is not on the card is left out. It does not fetch games for ScummVM.
+It also copies the GIT command's files to `A:/git`, if they are not there, as GIT looks for its certificates on that drive. An emulator whose folder is not on the card is left out. It does not fetch games for ScummVM, nor the Kickstart and the disks that the Amiga Player needs: its chapter says where to get them.
 
 ### Starting a Program
 
@@ -148,13 +152,15 @@ OPTION AUTORUN 1
 CPU RESTART
 ```
 
-The board restarts and starts the program. If `OPTION WIFI` is set it joins your network first, which takes a few seconds, or up to half a minute if the network cannot be found. When you leave the program you are at the MMBasic command prompt, and you can load, write and run BASIC programs as usual: they do not change what is in the flash slot.
+The board restarts and starts the program. When you leave the program you are at the MMBasic command prompt, and you can load, write and run BASIC programs as usual: they do not change what is in the flash slot.
+
+**With Wi-Fi.** If `OPTION WIFI` is set, the board joins your network as it starts. From V8.00.00RC8 it does not wait for that: the program starts at once, and the board goes on trying to join in the background for as long as it takes. A program that needs the network waits for it where it first asks, for up to half a minute from the start, so the programs in this guide need nothing added. The PicoMitePicoCalc and the WebMiteRP2350USB are different: they set their clock from the network as they start, and the program waits for that, for up to half a minute, unless `OPTION TIMEZONE` is OFF or `OPTION RTC AUTO ENABLE` is set. With V8.00.00RC7 and older every board joins first, which takes a few seconds, or up to half a minute if the network cannot be found, and then starts the program.
 
 - **To turn it off**, type `OPTION AUTORUN OFF`.
 - **To start a different program**, do the same again with `FLASH OVERWRITE 1` in place of `FLASH SAVE 1`.
 - **If slot 1 is already in use**, use slot 2 instead, in both commands. `FLASH LIST` shows what is in each slot.
 - **If the program crashes**, the board restarts and turns autorun off, so that you are back at the command prompt. `OPTION AUTORUN 1` turns it on again.
-- **If the program hangs** and you cannot leave it, restart the board and press Ctrl-C on the serial console while it says that it is connecting to Wi-Fi. The program is then not started.
+- **If the program hangs** and you cannot leave it, restart the board and press Ctrl-C on the serial console several times as it starts, from its first line on. The program is then not started. There are about two seconds to do it in; with V8.00.00RC7 and older, and Wi-Fi, there is also the time that it says it is connecting to Wi-Fi.
 - **After a firmware update**, you may need to set it up again, as an update can erase the flash slots.
 
 ### Leaving a Program
@@ -177,10 +183,11 @@ Programs differ in how you leave them, as an emulator has to pass most keys on t
 | Acorn Atom | Ctrl+Alt+End, Exit to MMBasic in its menu (F12), or Ctrl-] on the serial console. Ctrl-C is a key of the Atom |
 | Acorn Electron | Ctrl+Alt+End, Exit to MMBasic in its menu (F12), or Ctrl-] on the serial console. Ctrl-C is a key of the Electron |
 | MSX | Ctrl+Alt+End, Exit to MMBasic in its menu (F12), or Ctrl-] on the serial console. Ctrl-C is a key of the MSX |
+| Amiga Player | F12 or Ctrl+Alt+End, or Ctrl-] on the serial console. Ctrl-C is a key of the Amiga |
 | CP/M | EXIT at its A0> prompt, or F12 then Q. Ctrl-C is CP/M's |
 | ScummVM | Ctrl-C. In a game, Ctrl+Alt+Del goes back to the list of games |
 | curl | It ends when it has finished. Ctrl-C stops it, and a BASIC program that ran it |
-| Internet Radio | Q, or Ctrl-C |
+| Internet Radio, and its version for the PicoCalc | Q, or Ctrl-C |
 | The Maximite Orchestra | Its Quit button, which asks first if anything is not saved, or Ctrl-C, which does not |
 | sql.app | It ends when it has run its statements |
 | zip, unzip, gzip, tar | They end when they have finished. Ctrl-C stops them, and leaves nothing half written |
@@ -191,11 +198,11 @@ When a program ends, MMBasic tidies up after it: its files and directories are c
 
 ### What the Programs Use
 
-**The keyboard and mouse.** All the programs use a USB keyboard, or the PicoCalc's own. ScummVM, MicroPython and the Commodore 64 use a USB mouse. Without one, ScummVM's pointer moves with the arrow keys. The Maximite Orchestra is worked with a mouse or a USB touch screen and needs no keyboard, and the internet radio can be worked by touch too (see *With a Touch Screen* in its chapter).
+**The keyboard and mouse.** All the programs use a USB keyboard, or the PicoCalc's own. ScummVM, MicroPython, the Commodore 64 and the Amiga Player use a USB mouse. Without one, ScummVM's pointer moves with the arrow keys. The Maximite Orchestra is worked with a mouse or a USB touch screen and needs no keyboard, and the internet radio can be worked by touch too (see *With a Touch Screen* in its chapter).
 
-**USB gamepads.** The NES, BBC Micro, ZX Spectrum, Commodore 64, Acorn Atom, Acorn Electron and MSX emulators use them, and MicroPython reads them. A generic pad is usually a low speed device: if it gives no response after a restart, unplug it and plug it in again.
+**USB gamepads.** The NES, BBC Micro, ZX Spectrum, Commodore 64, Acorn Atom, Acorn Electron and MSX emulators and the Amiga Player use them, and MicroPython reads them. A generic pad is usually a low speed device: if it gives no response after a restart, unplug it and plug it in again.
 
-**The screen.** A program sets the display mode it needs, and MMBasic puts yours back when it ends. Eight of them need the 640x480 resolution, and the Commodore 64 has been tried only there. Five have pictures of 320x240 or 640x480, and at 720x576 the display modes are other sizes, which they say; the ZX Spectrum and CP/M need it for their memory:
+**The screen.** A program sets the display mode it needs, and MMBasic puts yours back when it ends. Nine of them need the 640x480 resolution, and the Commodore 64 has been tried only there. Five have pictures of 320x240 or 640x480, and at 720x576 the display modes are other sizes, which they say; the ZX Spectrum, CP/M and the Amiga Player need it for their memory:
 
 <!-- widths: 25,75 -->
 | Program | Resolution |
@@ -214,6 +221,7 @@ When a program ends, MMBasic tidies up after it: its files and directories are c
 | Acorn Atom | `OPTION RESOLUTION 640x480`, where it shows the Atom's screen in MODE 5. It has not been tried at 720x576 |
 | Acorn Electron | Either. At 640x480 its 256 lines are spread over the screen's 480; at `OPTION RESOLUTION 720x576` (with the CPU at 404 MHz) each is shown twice |
 | MSX | Either. Its screens are shown in MODE 5, 320x240, and those with 512 dots a line or 80 columns in MODE 3, 640 across, with each line twice |
+| Amiga Player | `OPTION RESOLUTION 640,378000`: 640x480 with the CPU at 378 MHz, for its speed. Its picture is MODE 5, 320x240 |
 
 `OPTION RESOLUTION` restarts the board, and its setting is kept. The PicoCalc has no `OPTION RESOLUTION`: its screen is 320x320 (see *The PicoCalc*).
 
@@ -221,7 +229,7 @@ When a program ends, MMBasic tidies up after it: its files and directories are c
 
 **The network.** curl, the internet radio and MicroPython's network modules use the PicoMite's Wi-Fi, the board's module or a USB Wi-Fi adapter, once `OPTION WIFI` has joined it to your network: `MM.INFO(IP ADDRESS)` shows whether it has.
 
-**Memory.** A program is loaded into the PSRAM, and its working memory comes from the PSRAM's part of MMBasic's heap. The BBC Micro also copies its 6502 emulation into the processor's own memory (the SRAM) for speed, so it needs a free block of the SRAM heap, and the ZX Spectrum does the same with its Z80 emulation and its picture's code, which with its stack take about 70 KB. CP/M puts its Z80 emulation and the Z80's 64 KB of memory there, which with its stack take about 104 KB. The Commodore 64 puts the code that draws its picture there, and the line it is drawing, which with its stack take about 23 KB. The internet radio keeps its decoder's working memory there, about 55 KB, and its sound needs 8 KB more. The Maximite Orchestra keeps its mixer there, and the mixer's memory, which with its stack take about 64 KB, and its sound needs 8 KB more. The Jupiter Ace puts its Z80 emulation there, which with its stack take about 40 KB. The Dragon puts its 6809 emulation, its video chip and the rest of the machine there, which with its stack take about 52 KB, and its sound needs 8 KB more. The Acorn Atom puts its 6502 emulation there, which with its stack take about 36 KB, and its sound needs 8 KB more. The Acorn Electron puts its 6502 emulation and its picture's code there, which with its stack take about 25 KB, and its sound needs 8 KB more. The MSX puts its Z80 emulation and its video chip there, which with its stack take about 22 KB, and its sound needs 8 KB more. At 720x576 the PicoComputer 3's SRAM heap is 51.5 KB rather than 104 KB, as the screen's framebuffer is larger.
+**Memory.** A program is loaded into the PSRAM, and its working memory comes from the PSRAM's part of MMBasic's heap. The BBC Micro also copies its 6502 emulation into the processor's own memory (the SRAM) for speed, so it needs a free block of the SRAM heap, and the ZX Spectrum does the same with its Z80 emulation and its picture's code, which with its stack take about 70 KB. CP/M puts its Z80 emulation and the Z80's 64 KB of memory there, which with its stack take about 104 KB. The Commodore 64 puts the code that draws its picture there, and the line it is drawing, which with its stack take about 23 KB. The internet radio keeps its decoder's working memory there, about 55 KB, and its sound needs 8 KB more. The Maximite Orchestra keeps its mixer there, and the mixer's memory, which with its stack take about 64 KB, and its sound needs 8 KB more. The Jupiter Ace puts its Z80 emulation there, which with its stack take about 40 KB. The Dragon puts its 6809 emulation, its video chip and the rest of the machine there, which with its stack take about 52 KB, and its sound needs 8 KB more. The Acorn Atom puts its 6502 emulation there, which with its stack take about 36 KB, and its sound needs 8 KB more. The Acorn Electron puts its 6502 emulation and its picture's code there, which with its stack take about 25 KB, and its sound needs 8 KB more. The MSX puts its Z80 emulation and its video chip there, which with its stack take about 22 KB, and its sound needs 8 KB more. The Amiga Player puts its 68000 emulation there, and what draws its picture, which with its stack take about 77 KB, and its sound needs 8 KB more. At 720x576 the PicoComputer 3's SRAM heap is 51.5 KB rather than 104 KB, as the screen's framebuffer is larger.
 
 ### If a Program Will Not Start
 
@@ -232,11 +240,12 @@ When a program ends, MMBasic tidies up after it: its files and directories are c
 | This firmware cannot run loadable programs (.app) | This build of the firmware has no loader. Use the PicoMitePC3, PicoMiteHDMIUSB, PicoMiteHDMIUSBWEB, PicoMitePicoCalc or WebMiteRP2350USB firmware. |
 | Needs a newer firmware | The program needs a later version of the firmware than you have. Update it. |
 | Not a loadable program | The file is not a program, or is not the one you meant. |
+| This program is for the CMM2, not the PicoMite | The file is the Colour Maximite 2's copy of the program, as when an SD card is moved from one to the other. Use the copy from the PicoMite's programs zip. A module, such as sql.mod, is refused in the same way. Firmware 8.00.00RC8 and earlier said "Not a loadable program". |
 | Not a program this firmware can load | The file is a program, but not one built for this firmware. Use the copy from the PicoMite's programs zip. |
 | The program file is damaged | Copy it to the card again, with a card reader or TFTP (not XMODEM). |
 | Cannot read the program | The file could not be read. Check the card, and copy the file again. |
 | Needs n KB, n KB free in one block | There is not enough memory. Restart the board and start the program from the command prompt, not from inside a BASIC program. |
-| Needs n KB of the SRAM heap in one block | The same, for the SRAM part of the BBC Micro, the ZX Spectrum, the Commodore 64, the Jupiter Ace, the Dragon, the Acorn Atom, the Acorn Electron, the MSX, CP/M, the internet radio or The Maximite Orchestra. At 720x576 the SRAM heap is smaller: try it at 640x480, which the ZX Spectrum and CP/M need. |
+| Needs n KB of the SRAM heap in one block | The same, for the SRAM part of the BBC Micro, the ZX Spectrum, the Commodore 64, the Jupiter Ace, the Dragon, the Acorn Atom, the Acorn Electron, the MSX, the Amiga Player, CP/M, the internet radio or The Maximite Orchestra. At 720x576 the SRAM heap is smaller: try it at 640x480, which the ZX Spectrum, CP/M and the Amiga Player need. |
 
 If a program cannot find its files, you have probably started it from the wrong folder. `CHDIR` to its folder and try again. A fault in a program restarts the board.
 
@@ -270,10 +279,12 @@ So there is nothing to set before running the programs: copy them to the SD card
 | Acorn Atom | Yes, its 256x192 picture in the middle of the screen, with two thirds of its time to spare (see *The Acorn Atom*) |
 | Acorn Electron | Yes, its modes 1, 2 and 4 to 6 whole, in the middle of the screen, and modes 0 and 3, 640 pixels across, at half their width, which makes 80 columns hard to read (see *The Acorn Electron*) |
 | MSX | Yes, its 320x240 picture in the middle of the screen. The screens of 512 dots a line or 80 columns are shown at half their width, which makes 80 columns hard to read. F11 and F12 are Ctrl+Shift+F1 and Ctrl+Shift+F2 (see *The MSX*) |
+| Amiga Player | Not tried |
 | CP/M | No: its terminal's 80 columns need a screen 640 pixels across |
 | ScummVM | Yes, its 320x240 picture in the middle of the screen. The arrow keys move the pointer, and Ctrl and Alt are the buttons (see *ScummVM*) |
 | curl | Yes, with Wi-Fi. The clock is set as the PicoCalc starts (see *The Clock*) |
 | Internet Radio | Yes, with Wi-Fi. Its screen fills the 320x320 panel, with a longer list (see *Internet Radio*) |
+| Internet Radio for the PicoCalc | Yes, with Wi-Fi: it is made for it, with larger text and the F keys' uses shown above them (see *Internet Radio for the PicoCalc*) |
 | The Maximite Orchestra | No: it needs a screen 640 pixels across, and a touch screen or a mouse |
 | SQL | Yes |
 | zip, unzip, gzip, tar | Yes |
@@ -822,7 +833,7 @@ The other keys give what is printed on them, following `OPTION KEYBOARD`. The //
 
 Ctrl-C is an Apple key here, so it does not end the program: in Applesoft it stops a program.
 
-On the PicoCalc, F11 (the disks) is Ctrl+Shift+F1, F12 is Ctrl+Shift+F2, F9 and F10 are Shift with F4 and F5, and Ctrl+Alt+End is Ctrl+Alt+Shift+Del. It has no Pause key: Ctrl+Reset is Ctrl-F then r on the serial console.
+On the PicoCalc, F11 (the disks) is Ctrl+Shift+F1, F12 is Ctrl+Shift+F2, F9 and F10 are Shift with F4 and F5, and Ctrl+Alt+End is Ctrl+Alt+Shift+Del. Its CapsLk is the //e's Caps Lock: press it for lower case, with Shift for a capital, and again to go back to capitals. After CapsLk, type a letter without Shift first: the PicoCalc's keyboard forgets CapsLk if Shift comes straight after it. The Apple always starts in capitals, whether CapsLk was on or off. It has no Pause key: Ctrl+Reset is Ctrl-F then r on the serial console.
 
 ### Joysticks
 
@@ -1164,12 +1175,12 @@ XRoar follows every cycle of the Dragon's processor and every line of its video 
 <!-- widths: 40,60 -->
 | CPU speed | On a PicoComputer 3 |
 |---|---|
-| 496 MHz: `OPTION RESOLUTION 640,496000` | The Dragon's full speed, every frame drawn, with 29% to 31% of the time to spare. For monitors that do not accept 75 Hz; it leaves the board very little margin. Firmware later than V8.00.00RC7 |
+| 496 MHz: `OPTION RESOLUTION 640,496000` | The Dragon's full speed, every frame drawn, with 29% to 31% of the time to spare. For monitors that do not accept 75 Hz; it leaves the board very little margin. Firmware V8.00.00RC8 or later |
 | 472 MHz: `OPTION RESOLUTION 640,472000` | The Dragon's full speed, every frame drawn, with 23% of the time to spare. Firmware V8.00.00RC6 or later |
 | 378 MHz: `OPTION RESOLUTION 640,378000` | The Dragon's full speed, every frame drawn, with 4% to 9% to spare |
 | 315 MHz, the usual 640x480 | The Dragon's full speed, but only about two frames in three are drawn, so movement is less smooth |
 
-When it falls behind, it leaves out drawing a frame, never two in a row, so that the Dragon keeps its speed and its sound stays smooth. Do not run it at 504 MHz, the fastest 640x480 of V8.00.00RC5: there it stopped with a fault within a minute. V8.00.00RC6 has 472 MHz in its place, and firmware later than V8.00.00RC7 has 496 MHz as well.
+When it falls behind, it leaves out drawing a frame, never two in a row, so that the Dragon keeps its speed and its sound stays smooth. Do not run it at 504 MHz, the fastest 640x480 of V8.00.00RC5: there it stopped with a fault within a minute. V8.00.00RC6 has 472 MHz in its place, and V8.00.00RC8 has 496 MHz as well.
 
 ### What You Need
 
@@ -1852,6 +1863,159 @@ Cassettes, the MSX2+ and the turbo R, and the FM music of MSX-MUSIC cartridges: 
 
 On a PicoComputer 3 version 3.4 with V8.00.00RC5, at 315 and 378 MHz and at 720x576, with C-BIOS: the games Tales of Popolon and The Menace from Triton, the MSX2 game Lilly's Saga on its 1.2 MB MegaROM cartridge, and the MSX2's screens from SCREEN 5 to SCREEN 8 and 80 columns. The same source, built for a PC, was tried with the keys of a UK keyboard, the menu, a new blank disk and the American and European versions of C-BIOS 0.29 as the user's own BIOS, and its pictures were compared with those of the original emulator's own drawing, and were the same. On a PicoCalc, from the serial console: Lilly's Saga, with 60% of its time to spare. Not yet tried: an MSX maker's own BIOS with its BASIC and disks, a USB keyboard and gamepads by hand, cartridges with the SCC, a hard disk, the PicoMiteHDMIUSB and the WebMiteRP2350USB.
 
+## The Amiga Player
+
+This plays your own Amiga 500 game disks on the PicoComputer 3: a PAL Amiga with 1 MB of memory (512 KB of chip RAM and 512 KB of slow RAM), its picture, its sound, and a USB mouse, keyboard and gamepads. It reads .ipf files, which hold a disk as it was sold, copy protection included, and .adf files.
+
+It is made from pico-amiga, drewpo28's Amiga for the RP2350, with Karl Stenerud's Musashi 68000. pico-amiga asks for 504 MHz. The player has its own code for the picture and keeps the busiest parts in the processor's own memory, so that most games run at full speed at 378 MHz.
+
+### What You Need
+
+- **A PicoComputer 3 at 378 MHz.** Type `OPTION RESOLUTION 640,378000` once: the board restarts and keeps the setting. The screen is then 640x480 at 75 Hz, so your monitor must accept that.
+- **Firmware V8.00.00RC8.** The player has not been tried with earlier firmware, nor on the other builds in this guide.
+- **A Kickstart ROM of your own**, the Amiga's operating system. Use Kickstart 1.3, the Amiga 500's, a file of 256 KB. It is still copyright, so it is not in the zip, and roms.bas does not fetch it.
+- **Your disks**, as .ipf or .adf files.
+- **A mouse, a gamepad or both**, as the game needs. The mouse is the Amiga's own, and a gamepad is a joystick. The arrow keys can stand in for the joystick (`-joy`, below).
+
+If you do not have a Kickstart, Amiga Forever from Cloanto (www.amigaforever.com) is the legal way to get one, and it comes with games too. Install it on a Windows PC, and its files are in `C:\Users\Public\Documents\Amiga Files`:
+
+- **The Kickstart** is `Shared\rom\amiga-os-130.rom`. Keep its name: the player looks for it. It takes `kick13.rom` as well.
+- **The games** are in `Titles\Games`, one .rp9 file each. An .rp9 file is a zip file: rename it to end .zip, or open it with 7-Zip, and take out the .adf files. Leave the titles for the Amiga 1200 or 4000, and those with a .hdf file, as they will not run.
+
+Dream17 (dream17.abime.net), a site about Team17's Amiga games, has many of those games to download as .ipf files.
+
+### Setting It Up
+
+1. Copy the folder `amigaplay` from the programs zip to the root of the SD card.
+2. Copy your Kickstart into it, as `amiga-os-130.rom` or `kick13.rom`.
+3. Copy your .ipf and .adf files into it. If yours came in .zip files, take them out first: the player does not look inside a .zip, or in other folders.
+
+The folder is not called amiga because the Colour Maximite 2's programs have a folder of that name, with an amiga.app that a PicoMite cannot run.
+
+### Starting It
+
+```
+DRIVE "B:" : CHDIR "/amigaplay"
+RUN "amiga.app"
+```
+
+The disks in the folder are listed. Choose one with the arrow keys, or a gamepad, and press Enter, or the gamepad's fire. The Amiga starts with that disk in its drive.
+
+To start a game straight away, name its disks after the comma, all in one string, the first one first:
+
+```
+RUN "amiga.app", "lemm1.ipf lemm2.ipf"
+```
+
+A name with spaces in it needs double quotes round it, which are `CHR$(34)` in MMBasic. It is easier to give the file a short name.
+
+With V8.00.00RC8 the firmware's own messages, such as the one when you plug in a USB device, are drawn over the game. To keep them off the screen, start it like this:
+
+```
+OPTION CONSOLE SERIAL : RUN "amiga.app" : OPTION CONSOLE BOTH
+```
+
+These words can go in the string too, after the disks:
+
+<!-- widths: 25,75 -->
+| Words | What they do |
+|---|---|
+| -df1 name | A second drive, with that disk in it |
+| -joy | The arrow keys and the right Ctrl key are the joystick, for when you have no gamepad |
+| -kick name | Another Kickstart |
+| -nosound | No sound |
+| -wp | Every disk write-protected, so that nothing is written to the card |
+| -slowdisk | The disk read at a real drive's speed. Without it, it is read four times as fast |
+| -stats | The time a frame takes, printed on the serial console every 5 seconds |
+
+### Changing Disks
+
+When a game asks for its next disk, press F11, choose the disk and press Enter. The Amiga stops while the list is up, and sees the disk change when it closes. The list starts at the disk after the one in the drive, which is usually the one you want.
+
+Change the disk only when the game asks for it. Lemmings, for one, stops with a striped screen if its disk goes while it is still reading, as it does on an Amiga.
+
+**With two drives there may be nothing to change.** Lemmings and F17 Challenge look for their second disk in a second drive, and then never ask for it:
+
+```
+RUN "amiga.app", "lemm1.ipf -df1 lemm2.ipf"
+```
+
+In the list:
+
+<!-- widths: 35,65 -->
+| Key | What it does |
+|---|---|
+| Up, Down, Page Up, Page Down, Home, End | Move through the list |
+| Enter, or a gamepad's fire | Changes to that disk |
+| B | Starts the Amiga again with that disk, to change to another game |
+| 2 | Puts that disk in the second drive |
+| Esc, F11 | Back to the game as it was |
+| F12 | Back to MMBasic |
+
+### The Keys
+
+The keys are taken by their place on the keyboard, as on an Amiga's. These are different:
+
+<!-- widths: 35,65 -->
+| Key | What it does |
+|---|---|
+| F11 | The list of disks |
+| F12, or Ctrl+Alt+End | Back to MMBasic |
+| Ctrl+Alt+Del | Resets the Amiga, which starts again from the disk in the drive |
+| Left Windows | The left Amiga key |
+| Right Windows, Menu | The right Amiga key |
+| Insert | HELP |
+
+Ctrl-C is the Amiga's, and does not end the player.
+
+### The Mouse and Joysticks
+
+A USB mouse is the Amiga's mouse. The first USB gamepad is the joystick in port 2, where nearly all games look for it, and a second one is the joystick in port 1. The d-pad or the left stick steers, and any of the four face buttons is fire: an Amiga's joystick has one.
+
+With `-joy` the arrow keys steer and the right Ctrl key is fire. A gamepad is then the joystick in port 1.
+
+Games differ in which they use and in how they start. A game that seems to do nothing may be waiting for a key or the other one. In Arkanoid F1 starts a game, the mouse moves the bat and the space bar pauses. In Test Drive hold fire and push up for first gear. In F17 Challenge fire is the accelerator.
+
+### Saved Games
+
+What a game writes to an .adf disk goes into its file on the card, so its saved positions and high scores last. Keep a copy of the file if you want the disk as it came, or use `-wp`.
+
+An .ipf disk is always write-protected. A game on one plays, but cannot save to it.
+
+### The Picture and the Speed
+
+The picture is MODE 5, 320x240, with one dot for each of the Amiga's low resolution dots, and up to 256 colours at once, more than most games show. A high resolution screen, such as Workbench's, shows every other dot. A PAL picture can have 256 lines: one that uses them all loses eight at the top and eight at the bottom.
+
+The Amiga runs at its own 50 frames a second whatever the monitor's rate. If a frame takes too long to work out, the next one is not drawn, so the game and its music keep their speed. Of the games below, only F17 Challenge needs that, in a race.
+
+### The Serial Console
+
+Letters, digits, Enter, Esc and the space bar typed on the serial console are typed on the Amiga. These are the player's own:
+
+<!-- widths: 35,65 -->
+| Character | What it does |
+|---|---|
+| The arrows, Tab, ` | Move the mouse, and press its left and right buttons. With `-joy`, they push the joystick, press fire, and hold fire down until pressed again |
+| Ctrl-D | The list of disks |
+| Ctrl-N | The next disk of those named when it was started |
+| Ctrl-P | Saves the screen as `picture.bmp` in the folder |
+| Ctrl-] | Back to MMBasic |
+
+### What Is Not There
+
+NTSC Amigas, the later Amigas (the A1200 and A4000) and their games, hard disks, and making a blank disk.
+
+### What Has Been Tried
+
+On a PicoComputer 3 at 378 MHz with V8.00.00RC8:
+
+- **Played by hand, from .ipf files,** with a USB mouse, keyboard and gamepad: Lemmings, Lotus Turbo Challenge 2, Turrican, Superfrog, Bubble Bobble, Arkanoid, Test Drive and F17 Challenge. All but F17 Challenge draw every frame, or nearly every one.
+- **Started, from the .adf files of Amiga Forever,** and left to run for a minute or less: Blasteroids, Datastorm, Exile, Pac-Mania, Toobin and Zoom! All ran at full speed.
+- **On a PC,** with the same emulation: Statix, X-Balls, Kid Pool and Mega Motion run. Satan stops at its menu, and Tie Break shows only a black screen.
+- **Writing to a disk:** a test disk that writes to itself, whose .adf file then had what was written in the right place. With `-wp` the file was unchanged. No game has yet been seen to save to its .adf.
+
+Not yet tried: .ipf files made with the newer SPS encoder, and disks with weak bits, a rarer kind of protection.
+
 ## CP/M
 
 CP/M 2.2, the operating system of most 8-bit business computers of the late 1970s and early 1980s, with thousands of programs written for it: WordStar, dBase II, SuperCalc, Turbo Pascal, Microsoft BASIC, assemblers, compilers and the Infocom games among them. The PicoMite runs it with RunCPM, which emulates a Z80 processor and gives CP/M's programs what they ask of the system. The screen is an 80 x 24 terminal. It is the Colour Maximite 2's CP/M, built for the PicoMite.
@@ -2213,6 +2377,8 @@ It runs on the PicoMitePC3, the PicoMitePicoCalc and the WebMiteRP2350USB, with 
 
 With firmware newer than V8.00.00RC2 it can be worked from a touch screen, with no keyboard: see *With a Touch Screen* below.
 
+The PicoCalc has a version of its own too, radiocalc.app: see *Internet Radio for the PicoCalc*, the next chapter.
+
 ### Installing It
 
 Copy the radio folder from the programs zip to the root of the SD card (B:/radio). It holds radio.app and cacert.pem, the list of the certificate authorities that HTTPS stations are checked against. The radio keeps its lists in the same folder, and the episodes it downloads in a folder pod inside it, so the SD card is the place for it.
@@ -2231,6 +2397,14 @@ A station's address in a string after a comma plays that station at once, withou
 RUN "B:/radio/radio.app", "http://stream.example.com/live.mp3"
 ```
 
+From V8.00.00RC8, `-play` and a station's name opens the screen with that station playing:
+
+```
+RUN "B:/radio/radio.app", "-play BBC Radio 4"
+```
+
+A favourite of that name is taken first. Capitals do not matter, nor does anything in brackets after the favourite's name, so "BBC Radio 3" plays a favourite called BBC Radio 3 (128k), and "BBC Radio 4" never plays BBC Radio 4 Extra. If none of your favourites fits, the directory is searched, and the station of that name is played, or else the first one it gives, the most listened to. An address can be given in place of a name. If the Wi-Fi has not joined your network yet, the radio waits for it and then plays, so this is the way to have a station playing at switch-on (see *Starting a Program at Switch-On* in the Introduction). A favourite is the surer choice there, as it does not need the directory to answer.
+
 ### The Screen
 
 The screen is the same on every board, 53 characters across where it is 320 pixels wide. On a PicoComputer 3 it is shown in MODE 2 (320x240), so the monitor shows it large; on a PicoCalc it fills the 320x320 panel and the list is longer; on the WebMiteRP2350USB with a 320x240 panel it is the same picture as on a PicoComputer 3, at the panel's own size. It is worked from the keyboard, from a terminal on the serial console, or by touching it.
@@ -2242,6 +2416,8 @@ The screen is the same on every board, 53 characters across where it is 320 pixe
 - **The keys** that do something where you are.
 
 What is playing goes on playing while you look through the lists, search, or read a podcast's episodes.
+
+From V8.00.00RC8, the screen goes dim when nobody has touched it or pressed a key for a minute, to spare it: the same picture in darker colours, with the sound as it was. The next key or touch brings the colours back. A key also does what it always does. A touch only brings the colours back, so that a finger put anywhere to wake the screen does not stop the radio.
 
 ### Stations
 
@@ -2380,7 +2556,8 @@ After the address, or in place of it, the string can have:
 <!-- widths: 25,75 -->
 | Option | What it does |
 |---|---|
-| -vol n | The volume, 0 to 100, for this run |
+| -play name | The screen, with the station of that name playing (see *Starting It*). The name is every word up to the next option |
+| -vol n | The volume, 0 to 100 |
 | -bw n | The highest bit rate, in bits a second, taken from an HLS station that offers several. It is 400000 unless you give it |
 | -back n | Starts a station n minutes behind its live broadcast, if it keeps that much (see *Going Back*) |
 | -text | Questions and answers at the console in place of the screen |
@@ -2388,12 +2565,95 @@ After the address, or in place of it, the string can have:
 | -k | HTTPS stations are not checked against cacert.pem |
 
 ```
-RUN "B:/radio/radio.app", "-vol 30"
+RUN "B:/radio/radio.app", "-play BBC Radio 4 -vol 30"
 ```
 
 ### Speed
 
 On a PicoComputer 3 at 315 MHz an MP3 station takes about 15% of the processor, AAC about 20%, and HE-AAC about 40%. BBC Radio 3 at 320 kbit/s takes 24%.
+
+## Internet Radio for the PicoCalc
+
+radiocalc.app is the internet radio with screens made for the PicoCalc: larger text on its 320x320 panel, the F keys' uses shown just above them, a battery gauge, and a player that fills the screen, with a clock. It plays the same stations and podcasts as radio.app, in the same way, so *Stations*, *Podcasts*, *What It Plays*, *Going Back* and *If It Will Not Play* in the chapter before this one hold for it too. This chapter has what is different.
+
+It runs only on the PicoMitePicoCalc firmware, with `OPTION WIFI` set so that the PicoCalc has joined your network. It was made and tested with V8.00.00RC8. radio.app runs on the PicoCalc as well: use whichever you like better.
+
+### Installing It
+
+Copy the radiocalc folder from the programs zip to the root of the SD card (B:/radiocalc). It holds radiocalc.app and cacert.pem. The radio keeps its lists in this folder, and the episodes it downloads in a folder pod inside it, apart from radio.app's in B:/radio.
+
+To start with the favourites and podcasts you have in radio.app, copy its lists across before you run it for the first time. radio.app's volume comes with them, so put it back to 100% with F5 afterwards (see *The Volume* below):
+
+```
+COPY "B:/radio/stations.txt" TO "B:/radiocalc/stations.txt"
+COPY "B:/radio/podcasts.txt" TO "B:/radiocalc/podcasts.txt"
+```
+
+### Starting It
+
+```
+RUN "B:/radiocalc/radiocalc.app"
+```
+
+shows the lists. With `-play` and a station's name, that station plays and the player is on the screen:
+
+```
+RUN "B:/radiocalc/radiocalc.app", "-play BBC Radio 4"
+```
+
+The name is looked for as radio.app does it, among your favourites first and then in the directory, and the radio waits for the Wi-Fi if it has not joined your network yet. So this is the way to make the PicoCalc play a station when it is switched on (see *Starting a Program at Switch-On* in the Introduction).
+
+### The Lists
+
+The top line has Stations and Podcasts, the battery and the time of day. Below it is the list, nine lines at a time, and then what is playing: its name, the title the station sends or how far through an episode you are, its format, and two bars, for the sound in hand and the volume. The last line of the screen is the F keys.
+
+Accented letters in the names of stations are shown. A small triangle marks the one that is playing.
+
+### The Player
+
+F3 gives the whole screen to what is playing, with a large clock over it. Up and Down change the station: they go through your favourites, or through the stations a search found if you opened the player from those. F3 again, Enter or Esc goes back to the lists.
+
+### The Keys
+
+The last line of the screen says what F1 to F5 do at the moment. While Shift is held it says what F6 to F10 do, which on the PicoCalc are Shift with F1 to F5. One drawn dim would do nothing now.
+
+<!-- widths: 20,80 -->
+| Key | What it does |
+|---|---|
+| F1 | Search, for a station or a podcast |
+| F2 | Keep the station as a favourite, or Follow the podcast; Pause or Resume an episode |
+| F3 | Player, and back to the List |
+| F4, F5 | The volume, down and up |
+| F6 | Address: plays a station's address that you type |
+| F7 | Drop the favourite, or the podcast, on the bar. It asks first: Y drops it |
+| F8 | Rewind: goes back in a station that keeps what it has sent, by minutes or to a time of day |
+| F9 | Live: the live broadcast again |
+| F10 | Stop, and Start again |
+
+The other keys depend on the screen:
+
+<!-- widths: 30,35,35 -->
+| Key | In the lists | In the player |
+|---|---|---|
+| Up, Down | Move the bar | The station before or after |
+| Shift+Up, Shift+Down | A page up or down | Nothing |
+| Shift+Tab, Shift+Del | The top or the end of the list | Nothing |
+| Left, Right | Stations or Podcasts | Back or on 30 seconds |
+| Tab | Stations or Podcasts | Back to the lists |
+| Enter | Plays the line, or opens the podcast | Back to the lists |
+| Esc, Backspace | Back from a search's results, or from a podcast's episodes | Back to the lists |
+
+On both, Space pauses an episode, and stops a station or starts it again; M mutes; the comma and full stop go back and on 30 seconds, and [ and ] five minutes; Ctrl-P saves the screen as a picture, shotNN.bmp in the radio's folder; and Q or Ctrl-C leaves the radio. The letters of radio.app (S, A, F, D, X, B, L, + and -) work here too, and P is the player.
+
+### The Volume
+
+Use the PicoCalc's volume wheel, and leave the radio's own volume at 100%, which it is the first time you run it. The wheel comes after the sound is made, so turning it down loses nothing; F4 makes the sound itself smaller, with fewer steps to it, and so rougher. The radio remembers the volume from one run to the next.
+
+MMBasic's `PLAY VOLUME` applies to the radio's sound too. It is 100 when the PicoCalc starts: if you have changed it, type `PLAY VOLUME 100,100` before you run the radio.
+
+### The Screen and the Battery
+
+The screen goes dim when no key has been pressed for a minute: the same picture in darker colours, with the sound as it was. The next key brings the colours back, and does what it always does. The panel's light itself stays as you have set it with `OPTION BACKLIGHT LCD` or from the keyboard. To save the battery, turn it down yourself.
 
 ## The Maximite Orchestra
 
@@ -2914,6 +3174,12 @@ The Ace's ROM built into `ace.app` is not under the GPL. It was written by Jupit
 
 C-BIOS 0.34, the BIOS built into `msx.app`, is by BouKiCHi, Reikan, Maarten ter Huurne, Albert Beevendorp and others, under the BSD 2-Clause licence (`C-BIOS-LICENSE.txt`). Its ROMs are those in openMSX's repository, checked by their SHA-1s. No MSX BIOS, BASIC or disk ROM of Microsoft's or of an MSX's maker comes with it.
 
+### The Amiga Player
+
+`amiga.app`: pico-amiga by drewpo28, the GNU GPL version 3 (`GPL-3.0.txt`), with the Musashi 68000 emulation by Karl Stenerud, the MIT licence (`Musashi-LICENSE.txt`). Its source is github.com/drewpo28/pico-amiga at the commit named in `apps/amiga/make.py` of the firmware's repository, with the patches and the files in `apps/amiga`. Its .ipf reader is one of those files, and follows MAME's (Olivier Galibert, BSD 3-Clause) for the gaps and densities.
+
+No Kickstart, no Workbench and no game comes with it. They belong to their owners.
+
 ### CP/M
 
 `cpm.app`: RunCPM by Mockba the Borg (Marcelo Dantas), the MIT licence (`RunCPM-LICENSE.txt`). Its source is github.com/MockbaTheBorg/RunCPM at the commit named in `apps/cpm/make.py` of the firmware's repository, with the files in `apps/cpm`. Its terminal is libvterm by Paul Evans, the MIT licence (`libvterm-LICENSE.txt`), with the Spleen fonts by Frederic Cambus, the BSD 2-Clause licence (`spleen-LICENSE.txt`), which `apps/vt100` fetches and patches.
@@ -2930,7 +3196,7 @@ CP/M 2.2, and its own programs on drive A, are Digital Research's: free to copy 
 
 ### Internet Radio
 
-`radio.app`: the radio itself, under the MIT licence, with its source in `apps/radio` and `apps/codecbench` of the firmware's repository. Its MP3 decoder is dr_mp3 by David Reid, public domain or MIT No Attribution. Its AAC decoder is RealNetworks' Helix through Earle F. Philhower's BackgroundAudio, under the RealNetworks Public Source License (the licence whose text is `Helix-MP3-RPSL.txt`), fetched at the commit named in `apps/codecbench/make.py`. It has curl, Mbed TLS and zlib in it, under their licences as for curl above, and its characters are the Spleen font by Frederic Cambus, the BSD 2-Clause licence (`spleen-LICENSE.txt`). `cacert.pem` is curl's.
+`radio.app`: the radio itself, under the MIT licence, with its source in `apps/radio` and `apps/codecbench` of the firmware's repository. Its MP3 decoder is dr_mp3 by David Reid, public domain or MIT No Attribution. Its AAC decoder is RealNetworks' Helix through Earle F. Philhower's BackgroundAudio, under the RealNetworks Public Source License (the licence whose text is `Helix-MP3-RPSL.txt`), fetched at the commit named in `apps/codecbench/make.py`. It has curl, Mbed TLS and zlib in it, under their licences as for curl above, and its characters are the Spleen font by Frederic Cambus, the BSD 2-Clause licence (`spleen-LICENSE.txt`). `cacert.pem` is curl's. `radiocalc.app` is the same program, and has the same parts under the same licences; its screens are in `apps/radiocalc`.
 
 ### The Maximite Orchestra
 

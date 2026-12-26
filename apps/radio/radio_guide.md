@@ -40,13 +40,25 @@ with OPTION WIFI, then:
 RUN "A:/radio/radio.app"                                        the menus
 RUN "A:/radio/radio.app", http://stream.example.com/live.mp3    a station at once (the CMM2)
 RUN "B:/radio/radio.app", "http://stream.example.com/live.mp3"  (the PicoMite: the arguments are one string)
+RUN "B:/radio/radio.app", "-play BBC Radio 4"                   the menus, and that station playing (both machines)
 ```
+
+**A station from the start.** `-play` and a station's name opens the menus with it playing. A favourite of that name is
+taken first: the same name, or the same but for what is in brackets after it or the words before it, so `BBC Radio 3` is
+"BBC Radio 3 (128k)", and `BBC Radio 4` is never "BBC Radio 4 Extra". If no favourite fits, the directory is searched and
+the station of that name is played, or else the first it gives, the most listened to. Capitals do not matter, and an
+address may be given instead of a name. With no Wi-Fi yet it waits for it, so it can be started by OPTION AUTORUN; a
+favourite is the surer choice there, as it does not need the directory. `-vol` may follow: `"-play BBC Radio 4 -vol 30"`.
 
 With no address it shows its screen, worked from the machine's keyboard, from the serial console, or by touching
 it (`radio_touch.md`). The screen is the same on every machine, 320 pixels wide with 53 characters to a line:
 320x240 on the PicoMitePC3 and the Colour Maximite 2 (their 320x240 modes, so the monitor shows it large), and the
 PicoMitePicoCalc's own 320x320, whose list is longer. `docs/radio_screens` has pictures of the keyboard's screen as
 it was on 7 December, saved by the program itself, and `screens/` here of the finger's.
+
+After a minute without a key or a touch the screen goes dim (`scr_dim` in `screen.c`: the same picture, its colour map
+at three tenths), and the next one brings it back. A key acts as well; a touch on a dim screen does nothing else, as it
+may have landed on Stop or Quit. With `-v` the console says when it changes.
 
 - **Stations** lists the favourites. `S` and some words searches the radio-browser directory; Enter plays the line
   chosen; `F` keeps a station found (or the one playing) as a favourite; `A` plays an address typed in; `D` drops a
