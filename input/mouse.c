@@ -35,6 +35,7 @@ int MOUSE_CLOCK, MOUSE_DATA;
 volatile short mouse[4];
 volatile unsigned int bno = 0;
 volatile unsigned char LastCode = 0;
+static volatile int PS2Resync = 0; // a bad byte: the rest of its packet is ignored (MNInterrupt)
 void setstream(void);
 void mouse_init();
 static bool sendCommand(int cmd);
@@ -50,6 +51,33 @@ int ReadReturn(int timeout);
 #define HIGH 1
 #define LOW 0
 #define MouseTimeout 500
+
+// A bad byte (parity, stop bit, an edge missed): its packet is dropped, and the bytes after it until the mouse's next
+// gap. A byte lost put the next packet's movement into its buttons' byte: a click nobody made (#173, as the CMM2's)
+static __force_inline void PS2Bad(void)
+{
+  PS2Resync = 1;
+  bno = 0;
+}
+
+// An edge of the mouse's clock: low when the interrupt read the pins (dd), and still low 1-2 us later. A real low half
+// lasts 30-50 us; the clock can dip as it rises, and a dip read while low was taken as a bit (#173: measured on a CMM2
+// G3). An edge in the wait is this one's bounce, so it is cleared. (Pins read by gpio_get_all64: gpio_get was a call
+// into flash on the RP2040, where this file is compiled for size, and MNInterrupt runs from RAM.)
+static __force_inline bool PS2ClockLow(uint64_t dd)
+{
+  const uint clock = PinDef[MOUSE_CLOCK].GPno;
+  if (dd & (1ULL << clock))
+    return false;
+  const uint32_t start = time_us_32();
+  while (time_us_32() - start < 2)
+    ;
+  if (gpio_get_all64() & (1ULL << clock))
+    return false;
+  gpio_acknowledge_irq(clock, GPIO_IRQ_EDGE_FALL);
+  return true;
+}
+
 void MouseKBDIntEnable(int status)
 {
   if (status)
@@ -175,7 +203,8 @@ void initMouse0(int sensitivity)
   mouseID = ReadReturn(10);
   sendCommand(0xF3); //
   ReadReturn(5);
-  sendCommand(200); //
+  sendCommand(100); // 100 reports a second (PS/2's default; 200 before #173): a 4-byte packet takes 3-4.5 ms, and the
+                    // 5 ms or more of quiet after it is where a resync starts
   ReadReturn(5);
   sendCommand(0xF4); // Turn on streaming
   ReadReturn(5);
@@ -190,6 +219,7 @@ void initMouse0(int sensitivity)
   runmode = 1;
   Code = 0;
   bno = 0;
+  PS2Resync = 0;
   LastCode = 0;
   //	 __HAL_GPIO_EXTI_CLEAR_IT(GPIO_PIN_3);
   MouseKBDIntEnable(1); // enable interrupt
@@ -311,14 +341,24 @@ void __not_in_flash_func(MNInterrupt)(uint64_t dd)
   static unsigned long long int lefttimer = 0, righttimer = 0;
   int maxW = HRes;
   int maxH = VRes;
-  int d = dd & (1 << PinDef[MOUSE_DATA].GPno);
+  int d;
 
   // Make sure it was a falling edge
-  if (!(dd & (1 << PinDef[MOUSE_CLOCK].GPno)))
+  if (PS2ClockLow(dd))
   {
-    if (!Timer5)
+    if (Timer5 <= 2)
+    { // the last byte began over 2 ms ago (its 11 edges take 1.1 ms at most): one not finished is dropped
+      if (PS2State != PS2START && PS2State != PS2ERROR)
+        PS2Bad();
       PS2State = PS2START;
+      if (PS2Resync)
+      { // a packet's bytes come together, so this gap is between packets: after a bad byte, one starts here
+        PS2Resync = 0;
+        bno = 0;
+      }
+    }
     // Sample the data
+    d = (gpio_get_all64() & (1ULL << PinDef[MOUSE_DATA].GPno)) != 0;
     switch (PS2State)
     {
     default:
@@ -355,13 +395,16 @@ void __not_in_flash_func(MNInterrupt)(uint64_t dd)
       else
       {
         PS2State = PS2ERROR;
+        PS2Bad();
       }
       break;
     case PS2STOP:
+      if (!d)
+        PS2Bad(); // no stop bit: out of step
       if (d)
       { // PS2DAT == 1
         readreturn = Code;
-        if (runmode)
+        if (runmode && !PS2Resync)
         {
           mouse[bno++] = Code;
           if (!(mouse[0] & 0x08))
