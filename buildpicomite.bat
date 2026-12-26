@@ -144,6 +144,13 @@ if not defined fixed_string (
     echo ERROR: no #define VERSION line in "%~dp0Version.h".
     exit /b 1
 )
+:: Fork: the files carry the fork's release in place of the version, FORK_RELEASE without
+:: its "PicoMite-" (PicoMitePicoCalcV8.00.00-tcc-elf-RC10.uf2), as tools\release_name.py names them.
+set "fork_release="
+for /f "tokens=3" %%V in ('findstr /b /c:"#define FORK_RELEASE" "%~dp0Version.h"') do (
+    if not defined fork_release set "fork_release=%%~V"
+)
+if defined fork_release set "fixed_string=%fork_release:PicoMite-=%"
 echo Building version %fixed_string% ^(from Version.h^)
 echo.
 exit /b 0

@@ -4856,6 +4856,7 @@ uint32_t testPSRAM(void)
                 if (!(_excep_code == SOFT_RESET))
                 {
                     MMPrintString((char *)banner);    // print sign on message
+                    MMPrintString(FORK_SIGNON);       // (the fork's release: Version.h)
                     MMPrintString((char *)COPYRIGHT); // print sign on message
                     PRet();
                 }
@@ -4869,6 +4870,7 @@ uint32_t testPSRAM(void)
                 if (*ProgMemory != 0x01)
                 {
                     MMPrintString((char *)banner);
+                    MMPrintString(FORK_SIGNON);       // (the fork's release: Version.h)
                     MMPrintString((char *)COPYRIGHT); // print sign on message
                     PRet();
                 }

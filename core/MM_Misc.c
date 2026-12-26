@@ -2908,6 +2908,7 @@ void PO5Int(char *s1, int n1, int n2, int n3, int n4)
 void MIPS16 printoptions(void)
 {
     MMPrintString(banner);
+    MMPrintString(FORK_SIGNON); // (the fork's release: Version.h)
 #ifndef PICOMITEVGA
     int i = Option.DISPLAY_ORIENTATION;
 #endif

@@ -4,7 +4,8 @@ cd /d "%~dp0" || exit /b 1
 
 rem Build a single PicoMite V8 merge test variant.
 rem Usage: build-v8-merge.bat [COMPILE] (default M2P2HDMIUSB).
-rem Outputs: merge-v8\uf2\PicoMite-<COMPILE>.uf2
+rem Outputs: merge-v8\uf2\<name>.uf2, the name from tools\release_name.py:
+rem upstream's device name and the fork's release (PicoMitePicoCalcV8.00.00-tcc-elf-RC10.uf2).
 rem Uses Ninja from PATH or from the installed Pico SDK.
 
 if not exist "CMakeLists.txt" (
@@ -125,7 +126,13 @@ if /I "%variant%"=="M2P2VGA4" (
     set "cmake_options=-DM2P2_VGA_BITS=4"
 )
 set "builddir=%CD%\merge-v8\build\%variant%"
-set "outfile=%CD%\merge-v8\uf2\PicoMite-%variant%.uf2"
+set "outname="
+for /f "usebackq delims=" %%N in (`python "%~dp0tools\release_name.py" %variant%`) do set "outname=%%N"
+if not defined outname (
+    echo ERROR: tools\release_name.py gave no file name for %variant%.
+    exit /b 1
+)
+set "outfile=%CD%\merge-v8\uf2\%outname%.uf2"
 echo.
 echo ========== %variant% ==========
 

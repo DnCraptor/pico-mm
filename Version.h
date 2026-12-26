@@ -35,4 +35,10 @@ list all
 #else
 #define CHIP "RP2040"
 #endif
+/* The fork's release (DnCraptor/pico-mm): the name of its git tag and of its GitHub release. Change it for each
+   release. The firmware prints it under the sign-on line and at the top of OPTION LIST, so that a report says which
+   release it is from; VERSION above stays upstream's, as MM.VER and MM.INFO(VERSION) do. The release files are named
+   after it too (tools/release_name.py). */
+#define FORK_RELEASE "PicoMite-V8.00.00-tcc-elf-RC10"
+#define FORK_SIGNON "Release " FORK_RELEASE "\r\n"
 /*  @endcond */

@@ -12,7 +12,14 @@ This product includes software developed by Geoff Graham and Peter Mather.
 Pre-built `.uf2` binaries for every supported variant are attached to each
 release — see **[Releases](https://github.com/DnCraptor/pico-mm/releases)**.
 Download the file matching your board and configuration and copy it to the
-Pico in BOOTSEL mode.
+Pico in BOOTSEL mode. The release notes have a table of which file is for
+which board.
+
+The files are named as upstream names them, with the fork's release in place
+of the version: `PicoMitePicoCalcV8.00.00-tcc-elf-RC10.uf2`. The firmware
+prints the same release under its sign-on line and at the top of
+`OPTION LIST`. It is `FORK_RELEASE` in [`Version.h`](Version.h);
+`python tools/release_name.py` lists every build with its file name.
 
 ## Getting the source
 
@@ -135,10 +142,12 @@ settings, I2S setup and PIO/DMA resources, and the
 
 ## Documentation
 
-The **PicoMite V8 native C/TCC/ELF RC9** release notes
-are in [`docs/PicoMite-V8.00.00-tcc-elf-RC9.md`](docs/PicoMite-V8.00.00-tcc-elf-RC9.md).
-The 32-configuration audit is in [RC9 build and Flash layout](docs/PicoMite-V8-RC9-build-and-flash.md).
-The [RC8 notes](docs/PicoMite-V8.00.00-tcc-elf-RC8.md) with their
+The **PicoMite V8 native C/TCC/ELF RC10** release notes
+are in [`docs/PicoMite-V8.00.00-tcc-elf-RC10.md`](docs/PicoMite-V8.00.00-tcc-elf-RC10.md).
+The 32-configuration audit is in [RC10 build and Flash layout](docs/PicoMite-V8-RC10-build-and-flash.md).
+The [RC9 notes](docs/PicoMite-V8.00.00-tcc-elf-RC9.md) with their
+[build audit](docs/PicoMite-V8-RC9-build-and-flash.md), the
+[RC8 notes](docs/PicoMite-V8.00.00-tcc-elf-RC8.md) with their
 [build audit](docs/PicoMite-V8-RC8-build-and-flash.md), and the [RC7 notes](docs/PicoMite-V8.00.00-tcc-elf-RC7.md) and its
 [build audit](docs/PicoMite-V8-merge-build-and-flash.md) remain historical records.
 
