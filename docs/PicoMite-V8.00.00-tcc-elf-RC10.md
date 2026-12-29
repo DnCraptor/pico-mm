@@ -28,7 +28,7 @@ The files are named as upstream names them, with this release in place of the ve
 
 | File name starts with | Build | Board |
 | --- | --- | --- |
-| `PicoMiteRP2350` | PICORP2350 | Raspberry Pi Pico 2 or another RP2350 board: LCD panel or serial console, PS/2 keyboard. **No loadable programs (`.app`).** |
+| `PicoMiteRP2350` | PICORP2350 | Raspberry Pi Pico 2 or another RP2350 board: LCD panel or serial console, PS/2 keyboard; also a PicoCalc with a Pico 2. **No loadable programs (`.app`).** |
 | `PicoMiteRP2350USB` | PICOUSBRP2350 | the same with USB keyboard, mouse and gamepads; WiFi through a USB Wi-Fi adapter |
 | `PicoMiteRP2350VGA` | VGARP2350 | RP2350 with VGA and a PS/2 keyboard |
 | `PicoMiteRP2350VGAUSB` | VGAUSBRP2350 | RP2350 with VGA and a USB keyboard |
@@ -42,7 +42,7 @@ The files are named as upstream names them, with this release in place of the ve
 | `PicoMiteHDMIUSBWEB` | HDMIUSBWIFI | HDMI, USB keyboard and WiFi through a USB Wi-Fi adapter; `.app` with PSRAM |
 | `PicoMiteHDMIBTH` | HDMIBTH | RP2350 module with the wireless chip: HDMI, with USB and Bluetooth keyboards, mice and speakers |
 | `PicoMitePC3` | PC3 | PicoComputer 3; `.app` |
-| `PicoMitePicoCalc` | PICOCALC | **PicoCalc** with an RP2350B module that has 16 MB of Flash and PSRAM (Pimoroni Pico Plus 2 W, Waveshare RP2350B-Plus-W); `.app` |
+| `PicoMitePicoCalc` | PICOCALC | **PicoCalc** with an RP2350B module that has 16 MB of Flash and PSRAM (Pimoroni Pico Plus 2 W, Waveshare RP2350B-Plus-W); `.app`. For another module see *PicoCalc* below |
 | `PicoMiteM1P2VGA` | M1P2VGA | Murmulator 1.x with an RP2350: VGA, PS/2 keyboard |
 | `PicoMiteM1P2HDMI` | M1P2HDMI | Murmulator 1.x with an RP2350: HDMI, PS/2 keyboard |
 | `PicoMiteM2P2VGA` | M2P2VGA | Murmulator 2 with an RP2350: VGA with 6-bit colour pins, PS/2 keyboard |
@@ -50,6 +50,18 @@ The files are named as upstream names them, with this release in place of the ve
 | `PicoMiteM2P2HDMI` | M2P2HDMI | Murmulator 2 with an RP2350: HDMI, PS/2 keyboard; `.app` with PSRAM |
 | `PicoMiteM2P2HDMIUSB` | M2P2HDMIUSB | the same with a USB keyboard; `.app` with PSRAM |
 | `PicoMiteZ0P2HDMI` | Z0P2HDMI | Waveshare RP2350-PiZero: HDMI, USB keyboard |
+
+### PicoCalc
+
+The file depends on the module that is in the PicoCalc:
+
+| Module in the PicoCalc | File name starts with |
+| --- | --- |
+| RP2350B module with 16 MB of Flash and PSRAM: Pimoroni Pico Plus 2 W, Waveshare RP2350B-Plus-W | `PicoMitePicoCalc` |
+| Raspberry Pi Pico 2 or Pico 2 W, or another RP2350 module without PSRAM | `PicoMiteRP2350`, or `WebMiteRP2350` for the WiFi of a Pico 2 W |
+| Raspberry Pi Pico or Pico W (RP2040) | `PicoMiteRP2040`, or `WebMiteRP2040` for the WiFi of a Pico W |
+
+`PicoMitePicoCalc` sets 436 MHz and the PSRAM on GP47 at every boot and does not check the module. It is not expected to start on any other module: one user reported a black screen. The other four find the PicoCalc at their first boot and set up its display, keyboard, SD card and sound themselves, at 252 MHz. They have no loadable programs (`.app`). Only `PicoMiteRP2350` has been reported working in a PicoCalc so far; the other three have not been tried with this fork.
 
 TinyCC (`RUN "file.c"`, `TCC`) is in every RP2350 build. ELF programs and C CSUBs run on RP2040 and RP2350.
 

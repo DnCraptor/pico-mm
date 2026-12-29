@@ -16,7 +16,7 @@ Pico in BOOTSEL mode. The release notes have a table of which file is for
 which board.
 
 The files are named as upstream names them, with the fork's release in place
-of the version: `PicoMitePicoCalcV8.00.00-tcc-elf-RC10.uf2`. The firmware
+of the version: `PicoMitePicoCalcV8.00.00-tcc-elf-RC11.uf2`. The firmware
 prints the same release under its sign-on line and at the top of
 `OPTION LIST`. It is `FORK_RELEASE` in [`Version.h`](Version.h);
 `python tools/release_name.py` lists every build with its file name.
@@ -101,8 +101,11 @@ Valid `<variant>` names:
 (Variant names are case-insensitive on the command line.)
 
 `PICOCALC` is the dedicated RP2350B PicoCalc build for 16 MiB Flash and
-PSRAM, with WiFi, buffered LCD and APP support. See the
-[PicoCalc review](docs/PicoCalc_Build_Review.md). Fork hardware UAT is pending.
+PSRAM (Pimoroni Pico Plus 2 W, Waveshare RP2350B-Plus-W), with WiFi, buffered
+LCD and APP support. See the [PicoCalc review](docs/PicoCalc_Build_Review.md).
+It does not start on other modules: a PicoCalc with a Pico 2 or Pico 2 W takes
+`PICORP2350` or `WEBRP2350`, and one with a Pico or Pico W takes `PICO` or
+`WEB`. Those four find the PicoCalc at their first boot.
 
 `HDMIUSBWIFI` is HDMI and USB with WiFi through a Pico W or Pico 2 W on the
 USB port ([USB Wi-Fi adapter](usbwifi/README.md)). `WEBUSBRP2350` has WiFi, a
@@ -142,10 +145,11 @@ settings, I2S setup and PIO/DMA resources, and the
 
 ## Documentation
 
-The **PicoMite V8 native C/TCC/ELF RC10** release notes
-are in [`docs/PicoMite-V8.00.00-tcc-elf-RC10.md`](docs/PicoMite-V8.00.00-tcc-elf-RC10.md).
-The 32-configuration audit is in [RC10 build and Flash layout](docs/PicoMite-V8-RC10-build-and-flash.md).
-The [RC9 notes](docs/PicoMite-V8.00.00-tcc-elf-RC9.md) with their
+The **PicoMite V8 native C/TCC/ELF RC11** release notes
+are in [`docs/PicoMite-V8.00.00-tcc-elf-RC11.md`](docs/PicoMite-V8.00.00-tcc-elf-RC11.md).
+The 32-configuration audit is in [RC11 build and Flash layout](docs/PicoMite-V8-RC11-build-and-flash.md).
+The [RC10 notes](docs/PicoMite-V8.00.00-tcc-elf-RC10.md) with their
+[build audit](docs/PicoMite-V8-RC10-build-and-flash.md), the [RC9 notes](docs/PicoMite-V8.00.00-tcc-elf-RC9.md) with their
 [build audit](docs/PicoMite-V8-RC9-build-and-flash.md), the
 [RC8 notes](docs/PicoMite-V8.00.00-tcc-elf-RC8.md) with their
 [build audit](docs/PicoMite-V8-RC8-build-and-flash.md), and the [RC7 notes](docs/PicoMite-V8.00.00-tcc-elf-RC7.md) and its
