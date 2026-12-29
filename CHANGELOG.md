@@ -4,7 +4,7 @@ Releases of this fork, newest first. Each entry is taken from that release's not
 The name of a release is its git tag. Upstream's MMBasic version is given with each one, as upstream numbers its
 own release candidates differently.
 
-## [PicoMite-V8.00.00-tcc-elf-RC11](https://github.com/DnCraptor/pico-mm/releases/tag/PicoMite-V8.00.00-tcc-elf-RC11) — 29 December 2026
+## [PicoMite-V8.00.00-TCC-ELF-RC11](https://github.com/DnCraptor/pico-mm/releases/tag/PicoMite-V8.00.00-TCC-ELF-RC11) — 29 December 2026
 
 Upstream MMBasic 8.00.00RC9 and the 10 commits after it (`9b0f1ba`). [Notes](docs/PicoMite-V8.00.00-tcc-elf-RC11.md), [build audit](docs/PicoMite-V8-RC11-build-and-flash.md).
 
@@ -12,6 +12,7 @@ Upstream MMBasic 8.00.00RC9 and the 10 commits after it (`9b0f1ba`). [Notes](doc
 - Upstream's two PIO fixes made in the fork's shared PIO code, for BASIC and the C API: a PIO write stops on Ctrl-C, and a TX event counts an emptied FIFO.
 - The notes say which file a PicoCalc takes, by the module in it.
 - No Flash layout or token has changed since RC10. 32 files.
+- The tag has `TCC-ELF` in capitals. The firmware's sign-on and the file names have the release as `PicoMite-V8.00.00-tcc-elf-RC11`.
 
 ## [PicoMite-V8.00.00-tcc-elf-RC10](https://github.com/DnCraptor/pico-mm/releases/tag/PicoMite-V8.00.00-tcc-elf-RC10) — 26 December 2026
 

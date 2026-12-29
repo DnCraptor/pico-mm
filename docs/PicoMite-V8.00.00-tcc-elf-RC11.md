@@ -13,7 +13,7 @@ Upstream numbers its release candidates differently: this fork's RC9 was built o
 - `PIO WRITE` and the C API's PIO write can be stopped with Ctrl-C when nothing takes the word, and a PIO TX interrupt or C event is also raised when the FIFO has emptied. These are upstream's two fixes, made in the fork's shared PIO code.
 - These notes say which file a PicoCalc takes, by the module in it.
 
-**From upstream 8.00.00RC9** (details in the [upstream V8 release notes](https://github.com/DnCraptor/pico-mm/blob/PicoMite-V8.00.00-tcc-elf-RC11/docs/V8.00.00_release_notes.md), *Since release candidate 8*; `PLAY TTS` and the rest of that list were already in RC10)
+**From upstream 8.00.00RC9** (details in the [upstream V8 release notes](https://github.com/DnCraptor/pico-mm/blob/PicoMite-V8.00.00-TCC-ELF-RC11/docs/V8.00.00_release_notes.md), *Since release candidate 8*; `PLAY TTS` and the rest of that list were already in RC10)
 
 - Commands that wrote past the end of a string or an array: `EVAL`, `MID$() =`, `LMID() =`, `AES128 DECRYPT`, `MATH V_PRINT`.
 - `SORT`, `LONGSTRING SETBYTE`, `LGETBYTE` and `LINPUT` with `OPTION BASE 1`; a `FUNCTION AS FLOAT` as an array index; a SUB called without brackets at the prompt.
@@ -41,7 +41,7 @@ Upstream numbers its release candidates differently: this fork's RC9 was built o
 
 **From RC10 or RC9 nothing resets.** No Flash layout has changed, and the command and function tables of all 32 builds are the same as RC10's, so options, saved programs, libraries and A: are kept.
 
-**From RC8 or earlier**, six builds reset and two need their saved programs loaded again: see the [RC9 notes](https://github.com/DnCraptor/pico-mm/blob/PicoMite-V8.00.00-tcc-elf-RC11/docs/PicoMite-V8.00.00-tcc-elf-RC9.md). Back up A:, the options, saved programs and libraries first.
+**From RC8 or earlier**, six builds reset and two need their saved programs loaded again: see the [RC9 notes](https://github.com/DnCraptor/pico-mm/blob/PicoMite-V8.00.00-TCC-ELF-RC11/docs/PicoMite-V8.00.00-tcc-elf-RC9.md). Back up A:, the options, saved programs and libraries first.
 
 ## Which file to take
 
@@ -122,7 +122,7 @@ Every build configuration of the repository is in the release: no variant was le
 - **`OPTION SDCARD SDIO`** is not in `PicoMitePicoCalc` (its card is fixed), in the PIO HDMI builds `PicoMiteM1P2HDMI` and `PicoMiteZ0P2HDMI` (their video uses the DMA channels it needs) or in `PicoMiteM2P2VGA` and `PicoMiteM1P2VGA` (the card's data pins are not on consecutive GPIOs).
 - **640x480 at 472 and 496 MHz** is not in the PIO HDMI builds `PicoMiteM1P2HDMI` and `PicoMiteZ0P2HDMI` (252, 378 or 504 MHz) or in `PicoMiteM2P2VGA` and `PicoMiteM1P2VGA` (378 MHz): their video has clocks of its own.
 - **`OPTION KEYBOARD REPEAT`** is for USB and Bluetooth keyboards. On a PS/2 build it stops a program with an error; a PS/2 keyboard's repeat is set by the fourth and fifth arguments of `OPTION KEYBOARD` at the prompt.
-- **The USB Wi-Fi adapter's firmware** (version 0.6) is not attached: it is in [`usbwifi/release`](https://github.com/DnCraptor/pico-mm/tree/PicoMite-V8.00.00-tcc-elf-RC11/usbwifi/release).
+- **The USB Wi-Fi adapter's firmware** (version 0.6) is not attached: it is in [`usbwifi/release`](https://github.com/DnCraptor/pico-mm/tree/PicoMite-V8.00.00-TCC-ELF-RC11/usbwifi/release).
 
 ## What to put in a report
 
@@ -138,15 +138,15 @@ Problems are reported in [this fork's thread on The Back Shed forum](https://www
 
 ## Source and documentation
 
-Tag `PicoMite-V8.00.00-tcc-elf-RC11` on `main`: fork `ab34a22` (RC10) merged with upstream `9b0f1ba` of 29 December 2026.
+Tag `PicoMite-V8.00.00-TCC-ELF-RC11` on `main`: fork `ab34a22` (RC10) merged with upstream `9b0f1ba` of 29 December 2026.
 
-- [Changelog](https://github.com/DnCraptor/pico-mm/blob/PicoMite-V8.00.00-tcc-elf-RC11/CHANGELOG.md) and [README](https://github.com/DnCraptor/pico-mm/blob/PicoMite-V8.00.00-tcc-elf-RC11/README.md), with the builds and the open items
-- [RC11 build matrix and Flash layout](https://github.com/DnCraptor/pico-mm/blob/PicoMite-V8.00.00-tcc-elf-RC11/docs/PicoMite-V8-RC11-build-and-flash.md)
-- [Native C / TCC / ELF user guide](https://github.com/DnCraptor/pico-mm/blob/PicoMite-V8.00.00-tcc-elf-RC11/docs/PicoMite-native-C-support.md)
-- [PIO HDMI guide](https://github.com/DnCraptor/pico-mm/blob/PicoMite-V8.00.00-tcc-elf-RC11/docs/HDMI_PIO_User_Manual.md)
-- [USB Wi-Fi adapter](https://github.com/DnCraptor/pico-mm/blob/PicoMite-V8.00.00-tcc-elf-RC11/usbwifi/README.md)
+- [Changelog](https://github.com/DnCraptor/pico-mm/blob/PicoMite-V8.00.00-TCC-ELF-RC11/CHANGELOG.md) and [README](https://github.com/DnCraptor/pico-mm/blob/PicoMite-V8.00.00-TCC-ELF-RC11/README.md), with the builds and the open items
+- [RC11 build matrix and Flash layout](https://github.com/DnCraptor/pico-mm/blob/PicoMite-V8.00.00-TCC-ELF-RC11/docs/PicoMite-V8-RC11-build-and-flash.md)
+- [Native C / TCC / ELF user guide](https://github.com/DnCraptor/pico-mm/blob/PicoMite-V8.00.00-TCC-ELF-RC11/docs/PicoMite-native-C-support.md)
+- [PIO HDMI guide](https://github.com/DnCraptor/pico-mm/blob/PicoMite-V8.00.00-TCC-ELF-RC11/docs/HDMI_PIO_User_Manual.md)
+- [USB Wi-Fi adapter](https://github.com/DnCraptor/pico-mm/blob/PicoMite-V8.00.00-TCC-ELF-RC11/usbwifi/README.md)
 
-This product includes software developed by Geoff Graham and Peter Mather. MMBasic remains subject to its original licence and copyright notices; see [`LICENSE`](https://github.com/DnCraptor/pico-mm/blob/PicoMite-V8.00.00-tcc-elf-RC11/LICENSE).
+This product includes software developed by Geoff Graham and Peter Mather. MMBasic remains subject to its original licence and copyright notices; see [`LICENSE`](https://github.com/DnCraptor/pico-mm/blob/PicoMite-V8.00.00-TCC-ELF-RC11/LICENSE).
 
 <!-- RU -->
 
@@ -163,7 +163,7 @@ This product includes software developed by Geoff Graham and Peter Mather. MMBas
 - `PIO WRITE` и запись в PIO из C API можно прервать по Ctrl-C, если слово никто не забирает. Прерывание PIO TX и событие в C API срабатывают и тогда, когда FIFO опустел. Это два исправления апстрима, перенесённые в общий код PIO форка.
 - В этих заметках сказано, какой файл нужен для PicoCalc с каким модулем.
 
-**Из апстрима 8.00.00RC9** (подробности в [заметках апстрима к V8](https://github.com/DnCraptor/pico-mm/blob/PicoMite-V8.00.00-tcc-elf-RC11/docs/V8.00.00_release_notes.md), раздел *Since release candidate 8*; `PLAY TTS` и остальное из того списка уже было в RC10)
+**Из апстрима 8.00.00RC9** (подробности в [заметках апстрима к V8](https://github.com/DnCraptor/pico-mm/blob/PicoMite-V8.00.00-TCC-ELF-RC11/docs/V8.00.00_release_notes.md), раздел *Since release candidate 8*; `PLAY TTS` и остальное из того списка уже было в RC10)
 
 - Команды, которые писали за конец строки или массива: `EVAL`, `MID$() =`, `LMID() =`, `AES128 DECRYPT`, `MATH V_PRINT`.
 - `SORT`, `LONGSTRING SETBYTE`, `LGETBYTE` и `LINPUT` при `OPTION BASE 1`; `FUNCTION AS FLOAT` как индекс массива; вызов SUB без скобок в командной строке.
@@ -191,7 +191,7 @@ This product includes software developed by Geoff Graham and Peter Mather. MMBas
 
 **С RC10 и RC9 ничего не сбрасывается.** Раскладка flash не менялась, а таблицы команд и функций всех 32 сборок совпадают с RC10, так что опции, сохранённые программы, библиотеки и диск A: остаются.
 
-**С RC8 и более ранних** шесть сборок сбрасываются, а в двух нужно заново загрузить сохранённые программы: см. [заметки к RC9](https://github.com/DnCraptor/pico-mm/blob/PicoMite-V8.00.00-tcc-elf-RC11/docs/PicoMite-V8.00.00-tcc-elf-RC9.md). Сначала сохраните диск A:, опции, программы и библиотеки.
+**С RC8 и более ранних** шесть сборок сбрасываются, а в двух нужно заново загрузить сохранённые программы: см. [заметки к RC9](https://github.com/DnCraptor/pico-mm/blob/PicoMite-V8.00.00-TCC-ELF-RC11/docs/PicoMite-V8.00.00-tcc-elf-RC9.md). Сначала сохраните диск A:, опции, программы и библиотеки.
 
 ## Какой файл брать
 
@@ -272,7 +272,7 @@ Release PicoMite-V8.00.00-tcc-elf-RC11
 - **`OPTION SDCARD SDIO`** нет в `PicoMitePicoCalc` (карта там подключена жёстко), в сборках с PIO HDMI `PicoMiteM1P2HDMI` и `PicoMiteZ0P2HDMI` (видео занимает нужные ей каналы DMA) и в `PicoMiteM2P2VGA` и `PicoMiteM1P2VGA` (линии данных карты стоят не на соседних GPIO).
 - **640x480 на 472 и 496 МГц** нет в сборках с PIO HDMI `PicoMiteM1P2HDMI` и `PicoMiteZ0P2HDMI` (252, 378 или 504 МГц) и в `PicoMiteM2P2VGA` и `PicoMiteM1P2VGA` (378 МГц): у их видео свои частоты.
 - **`OPTION KEYBOARD REPEAT`** работает с клавиатурами USB и Bluetooth. В сборке с PS/2 программа на ней останавливается с ошибкой; автоповтор клавиатуры PS/2 задаётся четвёртым и пятым аргументами `OPTION KEYBOARD` в командной строке.
-- **Прошивка USB-адаптера WiFi** (версия 0.6) к релизу не приложена: она лежит в [`usbwifi/release`](https://github.com/DnCraptor/pico-mm/tree/PicoMite-V8.00.00-tcc-elf-RC11/usbwifi/release).
+- **Прошивка USB-адаптера WiFi** (версия 0.6) к релизу не приложена: она лежит в [`usbwifi/release`](https://github.com/DnCraptor/pico-mm/tree/PicoMite-V8.00.00-TCC-ELF-RC11/usbwifi/release).
 
 ## Что указать в отзыве
 
@@ -288,12 +288,12 @@ Release PicoMite-V8.00.00-tcc-elf-RC11
 
 ## Исходники и документация
 
-Тэг `PicoMite-V8.00.00-tcc-elf-RC11` на `main`: форк `ab34a22` (RC10), слитый с апстримом `9b0f1ba` от 29 декабря 2026 года.
+Тэг `PicoMite-V8.00.00-TCC-ELF-RC11` на `main`: форк `ab34a22` (RC10), слитый с апстримом `9b0f1ba` от 29 декабря 2026 года.
 
-- [Чейндж-лог](https://github.com/DnCraptor/pico-mm/blob/PicoMite-V8.00.00-tcc-elf-RC11/CHANGELOG.md) и [README](https://github.com/DnCraptor/pico-mm/blob/PicoMite-V8.00.00-tcc-elf-RC11/README.md) со списком сборок и открытыми вопросами
-- [Матрица сборок RC11 и раскладка flash](https://github.com/DnCraptor/pico-mm/blob/PicoMite-V8.00.00-tcc-elf-RC11/docs/PicoMite-V8-RC11-build-and-flash.md)
-- [Руководство по нативному C, TCC и ELF](https://github.com/DnCraptor/pico-mm/blob/PicoMite-V8.00.00-tcc-elf-RC11/docs/PicoMite-native-C-support.md)
-- [Руководство по PIO HDMI](https://github.com/DnCraptor/pico-mm/blob/PicoMite-V8.00.00-tcc-elf-RC11/docs/HDMI_PIO_User_Manual.md)
-- [USB-адаптер WiFi](https://github.com/DnCraptor/pico-mm/blob/PicoMite-V8.00.00-tcc-elf-RC11/usbwifi/README.md)
+- [Чейндж-лог](https://github.com/DnCraptor/pico-mm/blob/PicoMite-V8.00.00-TCC-ELF-RC11/CHANGELOG.md) и [README](https://github.com/DnCraptor/pico-mm/blob/PicoMite-V8.00.00-TCC-ELF-RC11/README.md) со списком сборок и открытыми вопросами
+- [Матрица сборок RC11 и раскладка flash](https://github.com/DnCraptor/pico-mm/blob/PicoMite-V8.00.00-TCC-ELF-RC11/docs/PicoMite-V8-RC11-build-and-flash.md)
+- [Руководство по нативному C, TCC и ELF](https://github.com/DnCraptor/pico-mm/blob/PicoMite-V8.00.00-TCC-ELF-RC11/docs/PicoMite-native-C-support.md)
+- [Руководство по PIO HDMI](https://github.com/DnCraptor/pico-mm/blob/PicoMite-V8.00.00-TCC-ELF-RC11/docs/HDMI_PIO_User_Manual.md)
+- [USB-адаптер WiFi](https://github.com/DnCraptor/pico-mm/blob/PicoMite-V8.00.00-TCC-ELF-RC11/usbwifi/README.md)
 
-В продукт входит программное обеспечение, разработанное Джеффом Грэмом (Geoff Graham) и Питером Мэзером (Peter Mather). На MMBasic действуют его исходная лицензия и уведомления об авторских правах; см. [`LICENSE`](https://github.com/DnCraptor/pico-mm/blob/PicoMite-V8.00.00-tcc-elf-RC11/LICENSE).
+В продукт входит программное обеспечение, разработанное Джеффом Грэмом (Geoff Graham) и Питером Мэзером (Peter Mather). На MMBasic действуют его исходная лицензия и уведомления об авторских правах; см. [`LICENSE`](https://github.com/DnCraptor/pico-mm/blob/PicoMite-V8.00.00-TCC-ELF-RC11/LICENSE).
