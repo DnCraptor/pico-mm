@@ -120,7 +120,7 @@ Every build configuration of the repository is in the release: no variant was le
 
 - **`.bin` files and upstream's programs.** Only `.uf2` firmware is built here. The loadable programs and the folders for `PLAY TTS`, SQL and the printer come from [upstream's release](https://github.com/UKTailwind/PicoMite/releases/tag/PicoMite-V8.00.00RC9) or its repository.
 - **`OPTION SDCARD SDIO`** is not in `PicoMitePicoCalc` (its card is fixed), in the PIO HDMI builds `PicoMiteM1P2HDMI` and `PicoMiteZ0P2HDMI` (their video uses the DMA channels it needs) or in `PicoMiteM2P2VGA` and `PicoMiteM1P2VGA` (the card's data pins are not on consecutive GPIOs).
-- **640x480 at 472 and 496 MHz** is not in the PIO HDMI builds (252, 378 or 504 MHz) or in `PicoMiteM2P2VGA` and `PicoMiteM1P2VGA` (378 MHz): their video has clocks of its own.
+- **640x480 at 472 and 496 MHz** is not in the PIO HDMI builds `PicoMiteM1P2HDMI` and `PicoMiteZ0P2HDMI` (252, 378 or 504 MHz) or in `PicoMiteM2P2VGA` and `PicoMiteM1P2VGA` (378 MHz): their video has clocks of its own.
 - **`OPTION KEYBOARD REPEAT`** is for USB and Bluetooth keyboards. On a PS/2 build it stops a program with an error; a PS/2 keyboard's repeat is set by the fourth and fifth arguments of `OPTION KEYBOARD` at the prompt.
 - **The USB Wi-Fi adapter's firmware** (version 0.6) is not attached: it is in [`usbwifi/release`](https://github.com/DnCraptor/pico-mm/tree/PicoMite-V8.00.00-tcc-elf-RC11/usbwifi/release).
 
@@ -270,7 +270,7 @@ Release PicoMite-V8.00.00-tcc-elf-RC11
 
 - **Файлы `.bin` и программы апстрима.** Здесь собираются только прошивки `.uf2`. Загружаемые программы и папки для `PLAY TTS`, SQL и принтера берите из [релиза апстрима](https://github.com/UKTailwind/PicoMite/releases/tag/PicoMite-V8.00.00RC9) или из его репозитория.
 - **`OPTION SDCARD SDIO`** нет в `PicoMitePicoCalc` (карта там подключена жёстко), в сборках с PIO HDMI `PicoMiteM1P2HDMI` и `PicoMiteZ0P2HDMI` (видео занимает нужные ей каналы DMA) и в `PicoMiteM2P2VGA` и `PicoMiteM1P2VGA` (линии данных карты стоят не на соседних GPIO).
-- **640x480 на 472 и 496 МГц** нет в сборках с PIO HDMI (252, 378 или 504 МГц) и в `PicoMiteM2P2VGA` и `PicoMiteM1P2VGA` (378 МГц): у их видео свои частоты.
+- **640x480 на 472 и 496 МГц** нет в сборках с PIO HDMI `PicoMiteM1P2HDMI` и `PicoMiteZ0P2HDMI` (252, 378 или 504 МГц) и в `PicoMiteM2P2VGA` и `PicoMiteM1P2VGA` (378 МГц): у их видео свои частоты.
 - **`OPTION KEYBOARD REPEAT`** работает с клавиатурами USB и Bluetooth. В сборке с PS/2 программа на ней останавливается с ошибкой; автоповтор клавиатуры PS/2 задаётся четвёртым и пятым аргументами `OPTION KEYBOARD` в командной строке.
 - **Прошивка USB-адаптера WiFi** (версия 0.6) к релизу не приложена: она лежит в [`usbwifi/release`](https://github.com/DnCraptor/pico-mm/tree/PicoMite-V8.00.00-tcc-elf-RC11/usbwifi/release).
 
