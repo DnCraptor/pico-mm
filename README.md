@@ -12,14 +12,78 @@ This product includes software developed by Geoff Graham and Peter Mather.
 Pre-built `.uf2` binaries for every supported variant are attached to each
 release — see **[Releases](https://github.com/DnCraptor/pico-mm/releases)**.
 Download the file matching your board and configuration and copy it to the
-Pico in BOOTSEL mode. The release notes have a table of which file is for
-which board.
+Pico in BOOTSEL mode. [Builds](#builds) below says which file is for which
+board, and [`CHANGELOG.md`](CHANGELOG.md) lists the releases.
 
 The files are named as upstream names them, with the fork's release in place
 of the version: `PicoMitePicoCalcV8.00.00-tcc-elf-RC11.uf2`. The firmware
 prints the same release under its sign-on line and at the top of
 `OPTION LIST`. It is `FORK_RELEASE` in [`Version.h`](Version.h);
 `python tools/release_name.py` lists every build with its file name.
+
+## Builds
+
+A release has one `.uf2` for each build. The file is named as upstream names
+it, with the fork's release in place of the version:
+`<file name>V8.00.00-tcc-elf-RC11.uf2`. "Build" is the name for `-DCOMPILE=`. The `.app`
+column says which builds run loadable programs, `PLAY TTS` and `OPEN "LPT1:"`.
+
+### RP2040
+
+| File name starts with | Build | Board | `.app` |
+| --- | --- | --- | --- |
+| `PicoMiteRP2040` | PICO | Raspberry Pi Pico or another RP2040 board: LCD panel or serial console, PS/2 keyboard |  |
+| `PicoMiteRP2040MIN` | PICOMIN | the same, reduced: no structures, no `HELP` |  |
+| `PicoMiteRP2040USB` | PICOUSB | the same with USB keyboard, mouse and gamepads; the console is a serial port |  |
+| `PicoMiteRP2040VGA` | VGA | RP2040 with VGA and a PS/2 keyboard |  |
+| `PicoMiteRP2040VGAUSB` | VGAUSB | RP2040 with VGA and a USB keyboard |  |
+| `WebMiteRP2040` | WEB | Raspberry Pi Pico W: WiFi |  |
+| `PicoMiteM1P1VGA` | M1P1VGA | Murmulator 1.x with an RP2040: VGA, PS/2 keyboard |  |
+| `PicoMiteM1P1HDMI` | M1P1HDMI | Murmulator 1.x with an RP2040: HDMI, PS/2 keyboard |  |
+| `PicoMiteM2P1VGA` | M2P1VGA | Murmulator 2 with an RP2040: VGA, PS/2 keyboard |  |
+| `PicoMiteZ0P1HDMI` | Z0P1HDMI | Waveshare RP2040-PiZero: HDMI, USB keyboard |  |
+
+### RP2350
+
+| File name starts with | Build | Board | `.app` |
+| --- | --- | --- | --- |
+| `PicoMiteRP2350` | PICORP2350 | Raspberry Pi Pico 2 or another RP2350 board: LCD panel or serial console, PS/2 keyboard |  |
+| `PicoMiteRP2350USB` | PICOUSBRP2350 | the same with USB keyboard, mouse and gamepads; WiFi through a USB Wi-Fi adapter |  |
+| `PicoMiteRP2350VGA` | VGARP2350 | RP2350 with VGA and a PS/2 keyboard |  |
+| `PicoMiteRP2350VGAUSB` | VGAUSBRP2350 | RP2350 with VGA and a USB keyboard |  |
+| `WebMiteRP2350` | WEBRP2350 | Raspberry Pi Pico 2 W: WiFi |  |
+| `WebMiteRP2350USB` | WEBUSBRP2350 | RP2350 module with the wireless chip, LCD panel and USB keyboard | with PSRAM |
+| `PicoMiteRP2350BT` | PICOBTRP2350 | Raspberry Pi Pico 2 W: the console over Bluetooth |  |
+| `PicoMiteRP2350BTH` | PICOBTHRP2350 | Raspberry Pi Pico 2 W: LCD panel, with Bluetooth keyboards, mice and speakers |  |
+| `PicoMiteHDMI` | HDMI | RP2350 with HDMI on GP12 to GP19 and a PS/2 keyboard |  |
+| `PicoMiteHDMIUSB` | HDMIUSB | the same with a USB keyboard | with PSRAM |
+| `PicoMiteHDMIWEB` | HDMIWEB | RP2350 module with the wireless chip, such as a Pico 2 W: HDMI, USB keyboard, WiFi |  |
+| `PicoMiteHDMIUSBWEB` | HDMIUSBWIFI | HDMI, USB keyboard and WiFi through a USB Wi-Fi adapter | with PSRAM |
+| `PicoMiteHDMIBTH` | HDMIBTH | RP2350 module with the wireless chip: HDMI, with USB and Bluetooth keyboards, mice and speakers |  |
+| `PicoMitePC3` | PC3 | PicoComputer 3 | yes |
+| `PicoMitePicoCalc` | PICOCALC | PicoCalc with an RP2350B module that has 16 MB of Flash and PSRAM; for another module see *PicoCalc* below | yes |
+| `PicoMiteM1P2VGA` | M1P2VGA | Murmulator 1.x with an RP2350: VGA, PS/2 keyboard |  |
+| `PicoMiteM1P2HDMI` | M1P2HDMI | Murmulator 1.x with an RP2350: HDMI, PS/2 keyboard |  |
+| `PicoMiteM2P2VGA` | M2P2VGA | Murmulator 2 with an RP2350: VGA with 6-bit colour pins, PS/2 keyboard |  |
+| `PicoMiteM2P2VGA4` | M2P2VGA4 | the same for the 4-bit colour pins |  |
+| `PicoMiteM2P2HDMI` | M2P2HDMI | Murmulator 2 with an RP2350: HDMI, PS/2 keyboard | with PSRAM |
+| `PicoMiteM2P2HDMIUSB` | M2P2HDMIUSB | the same with a USB keyboard | with PSRAM |
+| `PicoMiteZ0P2HDMI` | Z0P2HDMI | Waveshare RP2350-PiZero: HDMI, USB keyboard |  |
+
+TinyCC (`RUN "file.c"`, `TCC`) is in every RP2350 build. ELF programs and C
+CSUBs run on RP2040 and RP2350.
+
+### PicoCalc
+
+The file depends on the module that is in the PicoCalc:
+
+| Module in the PicoCalc | File name starts with |
+| --- | --- |
+| RP2350B module with 16 MB of Flash and PSRAM: Pimoroni Pico Plus 2 W, Waveshare RP2350B-Plus-W | `PicoMitePicoCalc` |
+| Raspberry Pi Pico 2 or Pico 2 W, or another RP2350 module without PSRAM | `PicoMiteRP2350`, or `WebMiteRP2350` for the WiFi of a Pico 2 W |
+| Raspberry Pi Pico or Pico W (RP2040) | `PicoMiteRP2040`, or `WebMiteRP2040` for the WiFi of a Pico W |
+
+`PicoMitePicoCalc` sets 436 MHz and the PSRAM on GP47 at every boot and does not check the module, so it is not expected to start on any other module. The other four find the PicoCalc at their first boot and set up its display, keyboard, SD card and sound themselves, at 252 MHz. They have no loadable programs (`.app`).
 
 ## Getting the source
 
@@ -145,6 +209,7 @@ settings, I2S setup and PIO/DMA resources, and the
 
 ## Documentation
 
+[`CHANGELOG.md`](CHANGELOG.md) lists every release of the fork.
 The **PicoMite V8 native C/TCC/ELF RC11** release notes
 are in [`docs/PicoMite-V8.00.00-tcc-elf-RC11.md`](docs/PicoMite-V8.00.00-tcc-elf-RC11.md).
 The 32-configuration audit is in [RC11 build and Flash layout](docs/PicoMite-V8-RC11-build-and-flash.md).
@@ -168,3 +233,16 @@ Native C on the PicoMite (`RUN "file.c"`, the `TCC` command, ELF programs,
 C CSUBs, resident services and the `<picomite/...>` API) is covered in
 [`docs/PicoMite-native-C-support.md`](docs/PicoMite-native-C-support.md), with
 examples and tests in [`C/`](C/).
+
+## TODO
+
+Open items as of RC11.
+
+- [ ] **Hardware acceptance of RC11.** No build of this release has been run on a board.
+- [ ] **`M2P2VGA`, `M1P2VGA`: 16 bytes of RAM left**, so the next growth will not link, and the C heap is 2064 bytes where upstream's notes ask for 4096. Taking 4 KiB from the BASIC heap would settle both: [`configuration.h:348`](configuration.h), `HEAP_MEMORY_SIZE (228 * 1024)`.
+- [ ] **`PICOUSB`: 320 bytes of RAM left**, a C heap of 2368 bytes: [`CMakeLists.txt:1160`](CMakeLists.txt), `PICO_HEAP_SIZE=0x800`.
+- [ ] **`PC3`: 3.5 KiB of Flash left.** The offset cannot rise by 16 KiB: the system area must end below 3072 KiB ([`misc/FileIO.c:751`](misc/FileIO.c)). The next growth has to take 4 KiB from its program size, which resets its options: [`configuration.h:101`](configuration.h).
+- [ ] **`PICOCALC` does not check its module.** It sets 436 MHz and the PSRAM on GP47 whatever the module is ([`core/MM_Misc.c:4207`](core/MM_Misc.c), called from [`PicoMite.c:4188`](PicoMite.c)). On an RP2350A or without PSRAM it should say so and stop.
+- [ ] **C API documentation: `pm_pio_encode_shiftctrl`.** Its `join_rx` and `join_tx` are named the wrong way round: bit 30 is FJOIN_TX and bit 31 is FJOIN_RX. The bits are as BASIC's `PIO(SHIFTCTRL` sets them; only the names are wrong: [`docs/PicoMite-native-C-support.md:1201`](docs/PicoMite-native-C-support.md), [`core/tcc/include/picomite/pio.h:37`](core/tcc/include/picomite/pio.h).
+- [ ] **`OPTION KEYBOARD REPEAT` on the PS/2 builds.** The command exists only for USB and Bluetooth keyboards ([`core/MM_Misc.c:6215`](core/MM_Misc.c)), so a program that uses it stops with an error on a PS/2 build.
+- [ ] **`build-v8-merge.bat`, `buildpicomite.bat`.** The release file names (`tools/release_name.py`) have not been tried on Windows.

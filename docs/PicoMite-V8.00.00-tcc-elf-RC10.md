@@ -61,7 +61,7 @@ The file depends on the module that is in the PicoCalc:
 | Raspberry Pi Pico 2 or Pico 2 W, or another RP2350 module without PSRAM | `PicoMiteRP2350`, or `WebMiteRP2350` for the WiFi of a Pico 2 W |
 | Raspberry Pi Pico or Pico W (RP2040) | `PicoMiteRP2040`, or `WebMiteRP2040` for the WiFi of a Pico W |
 
-`PicoMitePicoCalc` sets 436 MHz and the PSRAM on GP47 at every boot and does not check the module. It is not expected to start on any other module: one user reported a black screen. The other four find the PicoCalc at their first boot and set up its display, keyboard, SD card and sound themselves, at 252 MHz. They have no loadable programs (`.app`). Only `PicoMiteRP2350` has been reported working in a PicoCalc so far; the other three have not been tried with this fork.
+`PicoMitePicoCalc` sets 436 MHz and the PSRAM on GP47 at every boot and does not check the module, so it is not expected to start on any other module. The other four find the PicoCalc at their first boot and set up its display, keyboard, SD card and sound themselves, at 252 MHz. They have no loadable programs (`.app`).
 
 TinyCC (`RUN "file.c"`, `TCC`) is in every RP2350 build. ELF programs and C CSUBs run on RP2040 and RP2350.
 

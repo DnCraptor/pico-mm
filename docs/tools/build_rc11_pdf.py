@@ -50,7 +50,9 @@ def main():
     for source in SOURCES:
         story.append(Spacer(1, 12))
         story.append(Paragraph("Source: " + source, styles["RC7Small"]))
-        story.extend(markdown_story((root / source).read_text(encoding="utf-8"), styles))
+        # (the notes' Russian part is left out: the PDF's fonts have no Cyrillic)
+        text = (root / source).read_text(encoding="utf-8").split("<!-- RU -->")[0]
+        story.extend(markdown_story(text, styles))
     buf = io.BytesIO()
     page = original.pages[0].mediabox
     SimpleDocTemplate(buf, pagesize=(float(page.width), float(page.height)),
