@@ -2110,10 +2110,11 @@ int MIPS16 tokenise(int console)
     int labelvalid;
     // symbols: names in a program being saved become symbols (see Symbols.h),
     // except in DATA statements, CSUB and DefineFont blocks, and &H/&O/&B numbers
-    static int tkDATA = -1, tkDEFINEFONT, tkENDCSUB, tkENDDEFINEFONT, tkSCHANGE, tkTOPBOTTOM, tkTILDE;
+    static int tkDATA = -1, tkDEFINEFONT, tkENDCSUB, tkENDDEFINEFONT, tkSCHANGE, tkTOPBOTTOM, tkTILDE, tkMOV;
     int symbols = !console && SymMode != SYM_OFF;
     int symrawstmt = false; // this statement is DATA: its names stay text
     int symrawnext = false; // the next name is the letter that selects a rewritten function's action
+    int stmtcmd = -1;       // the command of this statement, as an index into commandtbl
     if (tkDATA < 0)
     {
         tkDATA = GetCommandValue((unsigned char *)"Data");
@@ -2123,6 +2124,7 @@ int MIPS16 tokenise(int console)
         tkSCHANGE = GetTokenValue((unsigned char *)"SChange$(");
         tkTOPBOTTOM = GetTokenValue((unsigned char *)"TopBottom(");
         tkTILDE = GetTokenValue((unsigned char *)"~(");
+        tkMOV = GetCommandValue((unsigned char *)"Mov");
     }
 
     tokenise_refusal = NULL;
@@ -2277,9 +2279,25 @@ int MIPS16 tokenise(int console)
             continue;
         }
 
+        // the :: of the PIO's MOV (mov x, ::y takes the bits in reverse) is part of the instruction. No statement
+        // ends at a comma, so nothing that means two separators is taken for it: mov x, y :: print z is as it was
+        if (*p == ':' && p[1] == ':' && stmtcmd == tkMOV)
+        {
+            tp = op;
+            while (tp > tknbuf && tp[-1] == ' ')
+                tp--;
+            if (tp > tknbuf && tp[-1] == ',')
+            {
+                TKNPUT(*p++);
+                TKNPUT(*p++);
+                continue;
+            }
+        }
+
         // check for multiline separator (colon) and replace with a zero char
         if (*p == ':')
         {
+            stmtcmd = -1;
             TKNPUT(0);
             p++;
             while (*p == ':')
@@ -2418,6 +2436,7 @@ int MIPS16 tokenise(int console)
             if (match_i > -1)
             {
                 // we have found a command
+                stmtcmd = match_i;
                 if (match_i == cmdComment || match_i == cmdEndComment)
                 { // the manual: /* and */ are the first thing on their line, and there is no /* in a SUB or
                   // FUNCTION. After THEN, ELSE, a colon or a label a /* opened a block as the line was read,
@@ -2580,7 +2599,8 @@ int MIPS16 tokenise(int console)
                 else if (console && (*tp == '+' || *tp == '-' ||
                                      *tp == '*' || *tp == '/' || *tp == '\\' ||
                                      *tp == '^' || *tp == '<' || *tp == '>' ||
-                                     isalpha(*tp)))
+                                     isalpha(*tp)) &&
+                         FindSubFun(p, 0) < 0) // (a SUB is called: show a, b and show -1, b are no expressions)
                 {
                     // Implied CALC: identifier followed by an operator (symbol or text op like AND/OR/MOD)
                     unsigned short tkn = GetCommandValue((unsigned char *)"Calc");
@@ -3854,7 +3874,9 @@ void MIPS16 __not_in_flash_func(DefinedSubFun)(int isfun, unsigned char *cmd, in
             // fills them only for what the caller gave), and argv1 can still hold an earlier call's text (#131)
             if (i >= argc1 || !*argv1[i])
                 error("Incompatible type: ");
-            if (DimIsScalar(RAW_DIM((*VREC(argVarIndex[i])), 0)))
+            // an expression is not one: argVarIndex is set for a variable only, so variable 0's dimensions were read for
+            // it, and with an array there the expression's value was the address of the data (issue #184)
+            if (!(argtype[i] & T_PTR) || DimIsScalar(RAW_DIM((*VREC(argVarIndex[i])), 0)))
                 error("Expected an array");
             if (TypeMask(VREC(g_VarIndex)->type) != TypeMask(argtype[i]))
                 error("Incompatible type: $", argv1[i]);
@@ -4013,7 +4035,8 @@ void MIPS16 __not_in_flash_func(DefinedSubFun)(int isfun, unsigned char *cmd, in
 #endif
     else
         *sa = tp;                    // for a string we just need to return the local memory
-    *typ = FunType;                  // save the function type for the caller
+    *typ = TypeMask(FunType);        // save the function type for the caller (no T_IMPLIED, from AS FLOAT: an array's
+                                     // index is read by comparing the type, and was not converted: issue #184)
     ClearVars(g_LocalIndex--, true); // delete any local variables
 #ifdef SUBPROFILE
     LeaveLocalFrame(); // pop this sub/fun's local frame
@@ -4362,6 +4385,10 @@ unsigned char *getFstring(unsigned char *p)
                  q[3] >= '1' && q[3] <= '6' && q[4] == ':')
 #endif
             q += 5; // serial port spec COMn: (handled by OPEN, not a filename)
+#ifdef LOADER
+        else if (mem_equal(q, (unsigned char *)"LPT1:", 5))
+            return tp; // the printer: the rest is printer.app's options (misc/Lpt.c)
+#endif
         for (; *q; q++)
             if (*q == ':' || *q == '"' || *q == '<' || *q == '>' || *q == '|')
                 error("Invalid character in filename");
@@ -7764,7 +7791,8 @@ void MIPS16 FloatToStr(char *p, MMFLOAT f, int m, int n, unsigned char ch)
         exp = 0;
     else
         exp = floor(log10(fabs(f))); // get the exponent part
-    if (((fabs(f) < 0.0001 || fabs(f) >= 1000000) && f != 0 && (n == STR_AUTO_PRECISION || n == STR_FLOAT_PRECISION)) || n < 0)
+    if (((fabs(f) < 0.0001 || fabs(f) >= 1000000) && f != 0 && (n == STR_AUTO_PRECISION || n == STR_FLOAT_PRECISION)) || n < 0 ||
+        fabs(f) >= 9223372036854775808.0) // (2^63: the digits before the point go through a 64 bit integer, issue #186)
     {
         // we must use scientific notation
         f /= pow(10, exp); // scale the number to 1.2345
@@ -8304,7 +8332,7 @@ void MIPS16 ClearRuntime(bool all)
         ChainedProgram = false; // a new program, not a chained one (see Commands.c)
     }
     ClearVars(0, true);
-#if !(defined(PICOMITEWEB) || defined(PICOMITEMIN)) || defined(PICOMITEPICOCALC) || defined(PICOMITEWEBUSB) // (the PicoMitePicoCalc and WebMite USB have Turtle)
+#ifdef HAS_TURTLE  // (every build with Turtle.c, from CMakeLists.txt: a list here left out the HDMI builds with WiFi)
     turtle_free(); // Free turtle state before heap is wiped
 #endif
 #if defined(PICOMITEVGA) || defined(GUICONTROLS)

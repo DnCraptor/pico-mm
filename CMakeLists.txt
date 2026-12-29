@@ -935,6 +935,7 @@ endif()
 
 if(USES_TURTLE)
 	target_sources(PicoMite PRIVATE graphics/Turtle.c)
+	target_compile_definitions(PicoMite PRIVATE HAS_TURTLE) # (RUN lets its memory go: core/MMBasic.c)
 endif()
 
 if(USES_RAYCASTER)
@@ -942,7 +943,7 @@ if(USES_RAYCASTER)
 endif()
 
 if(USES_LOADER)
-	target_sources(PicoMite PRIVATE misc/Loader.c misc/User.c misc/LoaderNet.c misc/SQL.c misc/TTS.c)
+	target_sources(PicoMite PRIVATE misc/Loader.c misc/User.c misc/LoaderNet.c misc/SQL.c misc/TTS.c misc/Lpt.c)
 	target_compile_definitions(PicoMite PRIVATE LOADER)
 endif()
 

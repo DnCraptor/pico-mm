@@ -772,7 +772,7 @@ void array_add(unsigned char *tp)
 		if (!(t & T_STR))
 			SyntaxError();
 		;
-		toadd = getstring(argv[2]);
+		toadd = s; // (evaluated once: a function with an effect of its own was called twice)
 		card2 = parsestringarray(argv[4], &a2str, 3, 0, dims, true, &size2);
 		if (card1 != card2)
 			StandardError(16);
@@ -797,7 +797,7 @@ void array_add(unsigned char *tp)
 		if (t & T_STR)
 			SyntaxError();
 		;
-		scale = getnumber(argv[2]);
+		scale = (t & T_INT) ? (MMFLOAT)i64 : f; // (evaluated once, as above)
 		card2 = parsenumberarray(argv[4], &a2float, &a2int, 3, 0, dims, true, &s2);
 		if (card1 != card2)
 			StandardError(16);
@@ -1745,6 +1745,8 @@ void ListFilePaged(char *pp, int always_wait)
 void MIPS16 ListNewLine(int *ListCnt, int all)
 {
 	unsigned char noscroll = Option.NoScroll;
+	if (ConsoleRedirect)
+		all = 1; // (#n's output is not paged)
 	if (!all && (void *)ReadBuffer != (void *)DisplayNotSet)
 		Option.NoScroll = 0;
 	MMPrintString("\r\n");
@@ -2194,7 +2196,13 @@ static void ListPins(int all)
 		CheckAbort();
 	}
 }
+static void do_list(void);
 void MIPS16 cmd_list(void)
+{
+	do_list();
+	ConsoleRedirect = 0; // (what went to #n has gone)
+}
+static void MIPS16 do_list(void)
 {
 	THREAD_MAIN_ONLY(); // (it takes the console, and pages it: Thread.c)
 	unsigned char *p;
@@ -2227,10 +2235,10 @@ void MIPS16 cmd_list(void)
 			ListProgram(ProgMemory, true);
 			checkend(p);
 		}
-		ConsoleRedirect = 0;
 	}
 	else if ((p = checkstring(cmdline, (unsigned char *)"OPTIONS")))
 	{
+		OutputRedirect(p); // LIST OPTIONS #n: and VARIABLES, COLLISIONS, TYPE, SYSTEM I2C, COMMANDS and FUNCTIONS (28 Dec 2026)
 		printoptions();
 	}
 	else if ((p = checkstring(cmdline, (unsigned char *)"VARIABLES")))
@@ -2246,13 +2254,14 @@ void MIPS16 cmd_list(void)
 			all = 1;
 			p = q;
 		}
+		p = OutputRedirect(p); // LIST VARIABLES [ALL] [#n]
 		getcsargs(&p, 1);
 		if (argc)
 		{
 			j = (parseintegerarray(argv[0], &dest, 1, 1, NULL, true, NULL) - 1) * 8;
 			dest[0] = 0;
 		}
-		if (!all && dest == NULL && CurrentLinePtr)
+		if (!all && !ConsoleRedirect && dest == NULL && CurrentLinePtr)
 			StandardError(10); // a paged listing is the prompt's: LIST VARIABLES ALL in a program (Peter)
 		for (int i = 0; i < MAXVARS; i++)
 		{
@@ -2411,6 +2420,7 @@ void MIPS16 cmd_list(void)
 	}
 	else if ((p = checkstring(cmdline, (unsigned char *)"COLLISIONS")))
 	{
+		p = OutputRedirect(p);
 		checkend(p);
 		int list_cnt = 2;
 		int local_slots = GetLocalVarHashSize();
@@ -2429,7 +2439,8 @@ void MIPS16 cmd_list(void)
 #ifdef STRUCTENABLED
 	else if ((p = checkstring(cmdline, (unsigned char *)"TYPE")))
 	{
-		// LIST TYPE [typename] - Display structure type definitions
+		// LIST TYPE [#n,] [typename] - Display structure type definitions
+		p = OutputRedirect(p);
 		int i, j;
 		unsigned char typename[MAXVARLEN + 1];
 		int found = -1;
@@ -2546,23 +2557,25 @@ void MIPS16 cmd_list(void)
 		if (!all && !ConsoleRedirect && CurrentLinePtr)
 			StandardError(10); // a paged listing is the prompt's: LIST PINS ALL in a program (Peter)
 		ListPins(all);
-		ConsoleRedirect = 0;
 		return;
 	}
 	else if ((p = checkstring(cmdline, (unsigned char *)"SYSTEM I2C")))
 	{
+		p = OutputRedirect(p);
 		checkend(p);
 		ListSystemI2C(); // io/I2C.c
 		return;
 	}
 	else if ((p = checkstring(cmdline, (unsigned char *)"COMMANDS")))
 	{
-		int all = checkstring(p, (unsigned char *)"ALL") != NULL; // LIST COMMANDS ALL: not paged
-		if (!all && CurrentLinePtr)
+		unsigned char *q = checkstring(p, (unsigned char *)"ALL");
+		int all = q != NULL; // LIST COMMANDS ALL: not paged
+		OutputRedirect(all ? q : p);
+		if (!all && !ConsoleRedirect && CurrentLinePtr)
 			StandardError(10); // a paged listing is the prompt's: LIST COMMANDS ALL in a program (Peter)
 		int ListCnt = 2;
-		step = Option.DISPLAY_CONSOLE ? HRes / gui_font_width / 20 : 5;
-		if (Option.DISPLAY_CONSOLE && (SPIREAD || Option.NoScroll))
+		step = ConsoleRedirect ? 4 : Option.DISPLAY_CONSOLE ? HRes / gui_font_width / 20 : 5; // (#n: four columns, 80 characters)
+		if (!ConsoleRedirect && Option.DISPLAY_CONSOLE && (SPIREAD || Option.NoScroll))
 		{
 			ClearScreen(gui_bcolour);
 			CurrentX = 0;
@@ -2589,7 +2602,7 @@ void MIPS16 cmd_list(void)
 				{
 					MMPrintString(c[i + k]);
 					if (k != (step - 1))
-						for (j = strlen(c[i + k]); j < 15; j++)
+						for (j = strlen(c[i + k]); j < (ConsoleRedirect ? 20 : 15); j++)
 							MMputchar(' ', 1);
 				}
 			}
@@ -2604,13 +2617,15 @@ void MIPS16 cmd_list(void)
 	}
 	else if ((p = checkstring(cmdline, (unsigned char *)"FUNCTIONS")))
 	{
-		int all = checkstring(p, (unsigned char *)"ALL") != NULL; // LIST FUNCTIONS ALL: not paged
-		if (!all && CurrentLinePtr)
+		unsigned char *q = checkstring(p, (unsigned char *)"ALL");
+		int all = q != NULL; // LIST FUNCTIONS ALL: not paged
+		OutputRedirect(all ? q : p);
+		if (!all && !ConsoleRedirect && CurrentLinePtr)
 			StandardError(10); // a paged listing is the prompt's: LIST FUNCTIONS ALL in a program (Peter)
 		m = 0;
 		int ListCnt = 2;
-		step = Option.DISPLAY_CONSOLE ? HRes / gui_font_width / 20 : 5;
-		if (Option.DISPLAY_CONSOLE && (SPIREAD || Option.NoScroll))
+		step = ConsoleRedirect ? 4 : Option.DISPLAY_CONSOLE ? HRes / gui_font_width / 20 : 5; // (#n: four columns, 80 characters)
+		if (!ConsoleRedirect && Option.DISPLAY_CONSOLE && (SPIREAD || Option.NoScroll))
 		{
 			ClearScreen(gui_bcolour);
 			CurrentX = 0;
@@ -2659,7 +2674,7 @@ void MIPS16 cmd_list(void)
 				{
 					MMPrintString(c[i + k]);
 					if (k != (step - 1))
-						for (j = strlen(c[i + k]); j < 15; j++)
+						for (j = strlen(c[i + k]); j < (ConsoleRedirect ? 20 : 15); j++)
 							MMputchar(' ', 1);
 				}
 			}
@@ -3846,7 +3861,7 @@ static void perf_print(const char *s, int *cnt)
 	for (const char *p = s; *p; p++)
 		if (*p == '\n')
 			(*cnt)++;
-	if (*cnt >= Option.Height - overlap)
+	if (!ConsoleRedirect && *cnt >= Option.Height - overlap)
 	{
 		clearrepeat();
 		MMPrintString("PRESS ANY KEY ...");
@@ -5761,19 +5776,25 @@ void cmd_mid(void)
 		error("Selection exceeds length of string");
 	cmdline = GetAssignedValue(cmdline); // the '=' after the closing bracket (issue #101)
 	char *value = (char *)getstring(cmdline);
+	int len = value[0];
 	if (num == -1)
-		num = value[0];
+	{ // no length: as many characters as the value has, up to the end of the string (what was past it went into the
+	  // variable after it: issue #183)
+		if (len > sourcestring[0] - start + 1)
+			len = sourcestring[0] - start + 1;
+		num = len;
+	}
 	p = (unsigned char *)&value[1];
-	if (num == value[0])
+	if (num == len)
 		memcpy(&sourcestring[start], p, num);
 	else
 	{
-		int change = value[0] - num;
+		int change = len - num;
 		if (sourcestring[0] + change > size)
 			error("String too long");
-		memmove(&sourcestring[start + value[0]], &sourcestring[start + num], sourcestring[0] - (start + num - 1));
+		memmove(&sourcestring[start + len], &sourcestring[start + num], sourcestring[0] - (start + num - 1));
 		sourcestring[0] += change;
-		memcpy(&sourcestring[start], p, value[0]);
+		memcpy(&sourcestring[start], p, len);
 	}
 }
 void cmd_byte(void)
@@ -6154,6 +6175,27 @@ static inline void MIPS16 panel_border_buf(FramePanel *pnl, uint16_t **buf, int 
 		*buf = frame;
 		*stride = framex;
 	}
+}
+
+// A character of a panel's border. A FRAME PANEL at the edge of the frame has no room for one there (its border row
+// or column would be -1, or one past the frame): nothing is written (issue #188). An overlay always has its border.
+static void MIPS16 panel_border_char(FramePanel *pnl, int x, int y, uint8_t ascii, uint8_t fcolour, uint8_t bcolour)
+{
+	if (pnl->buffer)
+		framewritechar_to(pnl->buffer, pnl->buf_stride, x, y, ascii, fcolour, bcolour);
+	else
+		framewritechar(x, y, ascii, fcolour, bcolour);
+}
+
+// true if the border round a panel is a double one, by its top left corner
+static bool MIPS16 panel_border_double(FramePanel *pnl)
+{
+	uint16_t *buf;
+	int stride;
+	if (pnl->x1 < 1 || pnl->y1 < 1)
+		return false;
+	panel_border_buf(pnl, &buf, &stride);
+	return (buf[(pnl->y1 - 1) * stride + (pnl->x1 - 1)] & 0xFF) == c_d_topleft;
 }
 
 // Flush the visible viewport of a vbuf panel into the main frame or overlay buffer.
@@ -6558,24 +6600,20 @@ void MIPS16 cmd_frame(void)
 		if (tlen > pw - 2)
 			tlen = pw - 2;
 		int start = (pw - tlen) / 2;
-		uint16_t *tbuf;
-		int tstride;
-		panel_border_buf(pnl, &tbuf, &tstride);
 		int border_y = pnl->y1 - 1;
 		// Detect border style from top-left corner
-		uint16_t corner = tbuf[border_y * tstride + (pnl->x1 - 1)];
-		bool is_double = ((corner & 0xFF) == c_d_topleft);
+		bool is_double = panel_border_double(pnl);
 		// Write bracket-text-bracket into the border row
 		int bx = pnl->x1 + start - 1;
 		if (bx >= pnl->x1)
-			framewritechar_to(tbuf, tstride, bx, border_y,
+			panel_border_char(pnl, bx, border_y,
 							  is_double ? c_ds_tright : c_tright, tfc, tbc);
 		for (int i = 0; i < tlen; i++)
-			framewritechar_to(tbuf, tstride, pnl->x1 + start + i, border_y,
+			panel_border_char(pnl, pnl->x1 + start + i, border_y,
 							  text[i], tfc, tbc);
 		bx = pnl->x1 + start + tlen;
 		if (bx <= pnl->x2)
-			framewritechar_to(tbuf, tstride, bx, border_y,
+			panel_border_char(pnl, bx, border_y,
 							  is_double ? c_ds_tleft : c_tleft, tfc, tbc);
 	}
 	else if ((p = checkstring(cmdline, (unsigned char *)"HLINE")))
@@ -6602,14 +6640,10 @@ void MIPS16 cmd_frame(void)
 				hdual = true;
 		}
 		hfc = RGB121(hfc);
-		uint16_t *hbuf;
-		int hstride;
-		panel_border_buf(pnl, &hbuf, &hstride);
 		int hy = pnl->y1 + row;
 		int hbc = pnl->default_bc;
 		// Detect border style from top-left corner
-		uint16_t corner = hbuf[(pnl->y1 - 1) * hstride + (pnl->x1 - 1)];
-		bool border_double = ((corner & 0xFF) == c_d_topleft);
+		bool border_double = panel_border_double(pnl);
 		// Left junction
 		int lch, rch;
 		if (border_double && hdual)
@@ -6632,10 +6666,10 @@ void MIPS16 cmd_frame(void)
 			lch = c_tleft;
 			rch = c_tright;
 		}
-		framewritechar_to(hbuf, hstride, pnl->x1 - 1, hy, lch, hfc, hbc);
-		framewritechar_to(hbuf, hstride, pnl->x2 + 1, hy, rch, hfc, hbc);
+		panel_border_char(pnl, pnl->x1 - 1, hy, lch, hfc, hbc);
+		panel_border_char(pnl, pnl->x2 + 1, hy, rch, hfc, hbc);
 		for (int hx = pnl->x1; hx <= pnl->x2; hx++)
-			framewritechar_to(hbuf, hstride, hx, hy, hdual ? c_d_horizontal : c_horizontal, hfc, hbc);
+			panel_border_char(pnl, hx, hy, hdual ? c_d_horizontal : c_horizontal, hfc, hbc);
 	}
 	else if ((p = checkstring(cmdline, (unsigned char *)"PRINT")))
 	{

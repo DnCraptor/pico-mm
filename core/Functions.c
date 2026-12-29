@@ -1432,19 +1432,23 @@ void fun_eval(void)
 	unsigned char *s, *st, *temp_tknbuf;
 	int t;
 	temp_tknbuf = GetTempStrMemory();
-	strcpy((char *)temp_tknbuf, (char *)tknbuf); // first save the current token buffer in case we are in immediate mode
-	// we have to fool the tokeniser into thinking that it is processing a program line entered at the console
+	memcpy(temp_tknbuf, tknbuf, STRINGSIZE); // first save the current token buffer in case we are in immediate mode:
+											 // all of it, as the line's other statements come after a zero
 	st = GetTempStrMemory();
-	strcpy((char *)st, (char *)getstring(ep)); // then copy the argument
-	MtoC(st);								   // and convert to a C string
+	s = getstring(ep);
+	if (*s > STRINGSIZE - 3) // (the r=, and the zero at the end)
+		error("String too long");
+	// we have to fool the tokeniser into thinking that it is processing a program line entered at the console
 	inpbuf[0] = 'r';
 	inpbuf[1] = '='; // place a dummy assignment in the input buffer to keep the tokeniser happy
-	strcpy((char *)inpbuf + 2, (char *)st);
+	for (t = 0; t < *s; t++) // then the argument, by its length (#183); a zero in it is a space,
+		inpbuf[t + 2] = s[t + 1] ? s[t + 1] : ' '; // as the tokeniser makes the other control characters
+	inpbuf[t + 2] = 0;
 	multi = false;
 	tokenise(true); // and tokenise it (the result is in tknbuf)
 	strcpy((char *)st, (char *)(tknbuf + 2 + sizeof(CommandToken)));
 #ifdef USE_THREADS
-	strcpy((char *)tknbuf, (char *)temp_tknbuf); // put back now: a FUNCTION in the expression may let another thread run,
+	memcpy(tknbuf, temp_tknbuf, STRINGSIZE); // put back now: a FUNCTION in the expression may let another thread run,
 												 // which may be part way through a line in tknbuf (an EXECUTE's: Thread.c)
 #endif
 	t = T_NOTYPE;
@@ -1456,7 +1460,7 @@ void fun_eval(void)
 	}
 	targ = t;
 #ifndef USE_THREADS
-	strcpy((char *)tknbuf, (char *)temp_tknbuf); // restore the saved token buffer
+	memcpy(tknbuf, temp_tknbuf, STRINGSIZE); // restore the saved token buffer
 #endif
 }
 

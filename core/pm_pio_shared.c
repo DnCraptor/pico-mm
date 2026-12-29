@@ -316,7 +316,13 @@ void pm_pio_set_base_hw(int pior,int base)
 void pm_pio_exec_hw(int pior,int sm,uint16_t instr)
 { pio_sm_exec(pm_pio_sm_checked(pior,sm),sm,instr); }
 void pm_pio_write_hw(int pior,int sm,uint32_t value)
-{ pio_sm_put_blocking(pm_pio_sm_checked(pior,sm),sm,value); }
+{
+    PIO pio = pm_pio_sm_checked(pior,sm);
+    /* Not pio_sm_put_blocking: Ctrl-C must stop it, as nothing may ever
+     * take a word (upstream b14502f3). */
+    while (pio_sm_is_tx_fifo_full(pio,(uint)sm)) CheckAbort();
+    pio_sm_put(pio,(uint)sm,value);
+}
 int pm_pio_read_hw(int pior,int sm,uint32_t *value)
 {
     PIO pio=pm_pio_sm_checked(pior,sm);
@@ -409,7 +415,9 @@ uint32_t pm_pio_readfifo_hw(int pior, int sm, int fifo)
 }
 
 /* BASIC and C use the same FIFO event rules. TX events are generated
- * on a transition from full to not-full (but not when empty). */
+ * on a transition from full to not-full. An empty FIFO counts too: the
+ * state machine can take all of it between two checks. One that is not
+ * running has had its FIFO cleared, not emptied (upstream b14502f3). */
 int pm_pio_fifo_event_hw(int pior, int sm, int tx, uint8_t *last)
 {
     PIO pio;
@@ -425,7 +433,8 @@ int pm_pio_fifo_event_hw(int pior, int sm, int tx, uint8_t *last)
     if (!last) error("PIO TX event needs previous level");
     level = pio_sm_get_tx_fifo_level(pio, (uint)sm);
     full = (pio->sm[sm].shiftctrl & (1u << 30)) ? 8 : 4;
-    triggered = level && level != full && *last == full;
+    triggered = (pio->ctrl & (1u << (PIO_CTRL_SM_ENABLE_LSB + sm))) &&
+                level != full && *last == full;
     *last = (uint8_t)level;
     return triggered;
 }
