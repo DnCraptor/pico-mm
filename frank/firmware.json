@@ -1,0 +1,65 @@
+{
+  "$schema": "https://raw.githubusercontent.com/rh1tech/frank-firmware/main/schema/firmware.schema.json",
+  "schema": 1,
+  "slug": "pico-mm",
+  "name": "pico-mm",
+  "category": "computer",
+  "authors": ["DnCraptor", "Geoff Graham", "Peter Mather"],
+  "psram": "optional",
+  "audio": ["I2S", "PWM"],
+  "text": {
+    "en": {
+      "excerpt": "MMBasic 8 for the Murmulator and PiZero boards and the Pico Computer 3: a BASIC computer with an editor, a file manager, graphics and sound, and a C compiler on the board.",
+      "summary": "A fork of PicoMite MMBasic by Geoff Graham and Peter Mather, built with the factory wiring of the Murmulator 1 and 2, the Waveshare PiZero boards and the Pico Computer 3. The board starts at the BASIC prompt: a program is typed in or loaded from the SD card, edited in the full-screen editor and run at once. The fork adds native C: on RP2350 the built-in TinyCC compiles and runs a C source file (RUN \"file.c\"), and ELF programs and C CSUBs run on RP2040 and RP2350. Options, saved programs and the A: drive are kept in the board's flash.",
+      "highlights": [
+        "MMBasic 8.00 with a full-screen editor, a file manager (FM), graphics, sound, and files on the SD card and in flash.",
+        "Native C: TinyCC on RP2350 (RUN \"file.c\", TCC); ELF programs and C CSUBs on RP2040 and RP2350.",
+        "VGA or HDMI, depending on the board and the file. On the Murmulator 1 and the PiZero boards HDMI is 640x480, made by PIO.",
+        "PS/2 keyboard on the Murmulator files; USB keyboard on the PiZero boards, the Pico Computer 3 and one Murmulator 2 file.",
+        "Sound by PWM, or through an I2S DAC set with OPTION AUDIO I2S.",
+        "Loadable programs (.app) on the Murmulator 2 HDMI files and the Pico Computer 3, with PSRAM.",
+        "WiFi and Bluetooth on the Pico Computer 3."
+      ]
+    },
+    "ru": {
+      "excerpt": "MMBasic 8 для плат Murmulator, PiZero и Pico Computer 3: компьютер с Бейсиком, редактором, файловым менеджером, графикой и звуком, с компилятором C прямо на плате.",
+      "summary": "Форк PicoMite MMBasic Джеффа Грэма и Питера Мэзера, собранный под заводскую разводку Murmulator 1 и 2, плат Waveshare PiZero и Pico Computer 3. Плата запускается в командную строку Бейсика: программу набирают или загружают с SD-карты, правят в полноэкранном редакторе и сразу запускают. Форк добавляет нативный C: на RP2350 встроенный TinyCC компилирует и запускает исходник на C (RUN \"file.c\"), а программы ELF и C CSUB работают на RP2040 и RP2350. Опции, сохранённые программы и диск A: хранятся во флеше платы.",
+      "highlights": [
+        "MMBasic 8.00 с полноэкранным редактором, файловым менеджером (FM), графикой, звуком и файлами на SD-карте и во флеше.",
+        "Нативный C: TinyCC на RP2350 (RUN \"file.c\", TCC); программы ELF и C CSUB на RP2040 и RP2350.",
+        "VGA или HDMI, смотря какая плата и какой файл. На Murmulator 1 и платах PiZero HDMI 640x480 формирует PIO.",
+        "Клавиатура PS/2 в файлах для Murmulator; USB-клавиатура на платах PiZero, Pico Computer 3 и в одном файле для Murmulator 2.",
+        "Звук через PWM или через ЦАП I2S, который включается командой OPTION AUDIO I2S.",
+        "Загружаемые программы (.app) в файлах HDMI для Murmulator 2 и на Pico Computer 3, при наличии PSRAM.",
+        "WiFi и Bluetooth на Pico Computer 3."
+      ]
+    }
+  },
+  "entries": [
+    {
+      "id": "pico-mm",
+      "title": "PicoMite MMBasic",
+      "description": "MMBasic 8 with a full-screen editor, file manager, graphics and sound. On RP2350 C programs compile and run on the board.",
+      "controls": "PS/2 or USB keyboard. F2: RUN, F3: LIST, F4: EDIT, FM: file manager, Ctrl-C: stop.",
+      "launcher": false
+    }
+  ],
+  "files": [
+    { "match": "PicoMiteM1P1VGAV*", "boards": ["M1P1"], "video": "VGA", "variant": "" },
+    { "match": "PicoMiteM1P1HDMIV*", "boards": ["M1P1"], "video": "HDMI", "variant": "" },
+    { "match": "PicoMiteM1P2VGAV*", "boards": ["M1"], "video": "VGA", "variant": "" },
+    { "match": "PicoMiteM1P2HDMIV*", "boards": ["M1"], "video": "HDMI", "variant": "" },
+    { "match": "PicoMiteM2P1VGAV*", "boards": ["M2P1"], "video": "VGA", "variant": "" },
+    { "match": "PicoMiteM2P2VGAV*", "boards": ["M2"], "video": "VGA", "variant": "" },
+    { "match": "PicoMiteM2P2VGA4V*", "boards": ["M2"], "video": "VGA", "variant": "RGB121 output (4-bit)" },
+    { "match": "PicoMiteM2P2HDMIV*", "boards": ["M2"], "video": "HDMI", "variant": "PS/2 keyboard" },
+    { "match": "PicoMiteM2P2HDMIUSBV*", "boards": ["M2"], "video": "HDMI", "variant": "USB keyboard" },
+    { "match": "PicoMiteZ0P1HDMIV*", "boards": ["Z0P1"], "video": "HDMI", "variant": "" },
+    { "match": "PicoMiteZ0P2HDMIV*", "boards": ["Z0"], "video": "HDMI", "variant": "" },
+    { "match": "PicoMitePC3V*", "boards": ["TW", "OL"], "video": "HDMI", "variant": "" },
+    { "match": "PicoMiteRP2*", "skip": true },
+    { "match": "PicoMiteHDMI*", "skip": true },
+    { "match": "PicoMitePicoCalc*", "skip": true },
+    { "match": "WebMite*", "skip": true }
+  ]
+}
