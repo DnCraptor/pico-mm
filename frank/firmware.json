@@ -35,12 +35,14 @@
       ]
     }
   },
+  "screenshots": ["screens/1.png", "screens/2.png", "screens/3.png", "screens/4.png", "screens/5.jpg", "screens/6.jpg"],
   "entries": [
     {
       "id": "pico-mm",
       "title": "PicoMite MMBasic",
       "description": "MMBasic 8 with a full-screen editor, file manager, graphics and sound. On RP2350 C programs compile and run on the board.",
       "controls": "PS/2 or USB keyboard. F2: RUN, F3: LIST, F4: EDIT, FM: file manager, Ctrl-C: stop.",
+      "cover": "cover.png",
       "launcher": false
     }
   ],
