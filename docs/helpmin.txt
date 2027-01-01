@@ -26,186 +26,186 @@ description of every entry along with the tutorial chapters.
 ~COMMANDS
 MMBasic commands
 
-'                            MKDIR
-*FILE                        MOD
-/*                           MODE
-?                            MOUSE
-A:                           MOUSE CLOSE
-ADC                          MOUSE INTERRUPT
-ADC CLOSE                    MOUSE INTERRUPT DISABLE
-ADC FREQUENCY                MOUSE INTERRUPT ENABLE
-ADC OPEN                     MOUSE OPEN
-ADC RUN                      MOUSE SET
-ADC START                    MSGBOX
-AND                          NEW
-ARC                          NEXT
-ARRAY                        NOT
-ARRAY ADD                    ON ERROR
-ARRAY INSERT                 ON ERROR ABORT
-ARRAY SET                    ON ERROR CLEAR
-ARRAY SLICE                  ON ERROR IGNORE
-AS                           ON ERROR RESTART
-ASTRO                        ON ERROR SKIP
-AUTOSAVE                     ON KEY
-AUTOSAVE APPEND              ON PS2
-AUTOSAVE CRUNCH              ONESHOT
-AUTOSAVE N                   ONESHOT DISABLE
-BACKLIGHT                    ONESHOT R
-BEZIER                       ONEWIRE
-BIT                          ONEWIRE READ
-BITBANG                      ONEWIRE RESET
-BITSTREAM                    ONEWIRE WRITE
-BLIT                         OPEN
-BLIT CLOSE                   OPERATORS
-BLIT COMPRESSED              OPTION PROFILING
-BLIT FLASH                   OR
-BLIT FRAMEBUFFER             PAUSE
-BLIT LOAD                    PEEK
-BLIT MEMORY                  PIN
-BLIT MEMORY332               PIO
-BLIT MERGE                   PIO CLEAR
-BLIT READ                    PIO CONFIGURE
-BLIT RESIZE                  PIO DMA
-BLIT WRITE                   PIO DMA RX
-BLUETOOTH                    PIO DMA RX OFF
-BLUETOOTH CONNECT            PIO DMA TX
-BLUETOOTH DISCONNECT         PIO DMA TX OFF
-BLUETOOTH DISCONNECT SERIAL  PIO EXECUTE
-BLUETOOTH FORGET             PIO INIT
-BLUETOOTH SCAN               PIO INIT MACHINE
-BLUETOOTH STATUS             PIO INTERRUPT
-BLUETOOTH TEST               PIO PROGRAM
-BLUETOOTH TEST STOP          PIO PROGRAM LINE
-BOX                          PIO READ
-BYTE                         PIO SET
-CALL                         PIO SET BASE
-CAMERA                       PIO START
-CAMERA CAPTURE               PIO STOP
-CAMERA CAPTURE JPEG          PIO SYNC
-CAMERA CHANGE                PIO WRITE
-CAMERA CLOSE                 PIO WRITEFIFO
-CAMERA OPEN                  PIXEL
-CAMERA REGISTER              PLAY
-CAMERA TEST                  PLAY ARRAY
-CAMERA(OV2640)               PLAY BBC
-CAMERA(OV5640)               PLAY BBC ENVELOPE
-CASE                         PLAY BBC SOUND
-CASE ELSE                    PLAY CONTINUE
-CAT                          PLAY FLAC
-CHAIN                        PLAY HALT
-CHDIR                        PLAY LOAD
-CIRCLE                       PLAY LOAD SOUND
-CLEAR                        PLAY MIDI
-CLICK                        PLAY MIDI CMD
-CLOSE                        PLAY MIDI TEST
-CLS                          PLAY MIDIFILE
-CMM2                         PLAY MODFILE
-CMM2 LOAD                    PLAY MODSAMPLE
-CMM2 RUN                     PLAY MODSAMPLE CHANGE
-COLOR                        PLAY MODSAMPLE STOP
-COLOR AS INTEGER             PLAY MP3
-COLOUR                       PLAY NEXT
-COLOUR MAP                   PLAY NOTE
-CONFIGURE                    PLAY NOTE OFF
-CONFIGURE LIST               PLAY NOTE ON
-CONST                        PLAY PAUSE
-CONST SOLID                  PLAY PREVIOUS
-CONTINUE                     PLAY RELEASE
-CONTINUE DO                  PLAY RESUME
-CONTINUE FOR                 PLAY SAMPLE
-COPY                         PLAY SOUND
-COPY A2A                     PLAY STOP
-CPU                          PLAY STREAM
-CPU RESTART                  PLAY TONE
-CPU SLEEP                    PLAY TTS
-CPU SPEED                    PLAY TTS CLOSE
-CSUB                         PLAY TTS FILE
-CTRLVAL                      PLAY TTS VOICE
-DATA                         PLAY VOLUME
-DATA COLLECT                 PLAY WAV
-DATA DAMAGE                  POKE
-DATA LADDER                  POKE BYTE
-DATA SOLID                   POKE DISPLAY
-DATE$                        POKE DISPLAY HRES
-DEFINEFONT                   POKE DISPLAY VRES
-DEVICE                       POKE FLOAT
-DEVICE BITSTREAM             POKE INTEGER
-DEVICE CAMERA                POKE SHORT
-DEVICE GAMEPAD               POKE VAR
-DEVICE HUMID                 POKE WORD
-DEVICE KEYPAD                POLYGON
-DEVICE LCD                   PORT
-DEVICE MOUSE                 PRINT
-DEVICE SERIALRX              PULSE
-DEVICE SERIALTX              PWM
-DEVICE WII                   PWM SYNC
-DEVICE WS2812                RAM
-DIM                          RAM CHAIN
-DIM INTEGER                  RAM ERASE
-DIM STRING                   RAM ERASE ALL
-DO                           RAM FILE
-DO UNTIL                     RAM FILE LOAD
-DO WHILE                     RAM LIST
-DRAW3D                       RAM LOAD
-DRAW3D CAMERA                RAM OVERWRITE
-DRAW3D CLOSE                 RAM RUN
-DRAW3D CLOSE ALL             RAM SAVE
-DRAW3D CREATE                RANDOMIZE
-DRAW3D DIAGNOSE              RAY
-DRAW3D HIDE                  RAY CAMERA
-DRAW3D HIDE ALL              RAY CAST
-DRAW3D LIGHT                 RAY CELL
-DRAW3D RESET                 RAY CLOSE
-DRAW3D RESTORE               RAY COLOUR
-DRAW3D ROTATE                RAY DEFINE
-DRAW3D SET FLAGS             RAY DOOR
-DRAW3D SHOW                  RAY DOOR CLEAR
-DRAW3D WRITE                 RAY DOOR CLOSE
-DRIVE                        RAY MAP
-EDIT                         RAY MINIMAP
-EDIT FILE                    RAY MOVE
-ELSE                         RAY RENDER
-ELSE IF                      RAY SPRITE
-ELSEIF                       RAY SPRITE CLEAR
-END                          RAY SPRITE REMOVE
-END CSUB                     RAY TURN
-END DEFINEFONT               RBOX
-END FUNCTION                 READ
-END IF                       READ RESTORE
-END SELECT                   READ SAVE
-END SUB                      REDIM
-END TYPE                     REFRESH
-ENDIF                        REM
-EPOCH                        RENAME
-ERASE                        RESOLUTION
-ERROR                        RESTORE
-ESCAPE CODES                 RETURN
-EXECUTE                      RMDIR
-EXIT                         RTC
-EXIT DO                      RTC GETREG
-EXIT FOR                     RTC GETTIME
-EXIT FUNCTION                RTC SETREG
-EXIT SUB                     RTC SETTIME
-FILES                        RTC SETTIME MID$
-FILL                         RUN
-FLAG                         SAVE
-FLAGS                        SAVE COMPRESSED
-FLASH                        SAVE COMPRESSED IMAGE
-FLASH CHAIN                  SAVE CONTEXT
-FLASH DISK                   SAVE DATA
-FLASH DISK LOAD              SAVE IMAGE
-FLASH ERASE                  SAVE PERSISTENT
-FLASH ERASE ALL              SAVE PNG
-FLASH LIST                   SEEK
-FLASH LOAD                   SELECT
-FLASH LOAD IMAGE             SELECT CASE
-FLASH MODBUFF                SERVO
-FLASH MODBUFF LOAD           SETPIN
-FLASH OVERWRITE              SETTICK
-FLASH RUN                    SETTICK PAUSE
-FLASH SAVE                   SETTICK RESUME
-FLASH UF2                    SLEW
-FLUSH                        SORT
+'                            MOD
+*FILE                        MODE
+/*                           MOUSE
+?                            MOUSE CLOSE
+A:                           MOUSE INTERRUPT
+ADC                          MOUSE INTERRUPT DISABLE
+ADC CLOSE                    MOUSE INTERRUPT ENABLE
+ADC FREQUENCY                MOUSE OPEN
+ADC OPEN                     MOUSE SET
+ADC RUN                      MSGBOX
+ADC START                    NEW
+AND                          NEXT
+ARC                          NOT
+ARRAY                        ON ERROR
+ARRAY ADD                    ON ERROR ABORT
+ARRAY INSERT                 ON ERROR CLEAR
+ARRAY SET                    ON ERROR IGNORE
+ARRAY SLICE                  ON ERROR RESTART
+AS                           ON ERROR SKIP
+ASTRO                        ON KEY
+AUTOSAVE                     ON PS2
+AUTOSAVE APPEND              ONESHOT
+AUTOSAVE CRUNCH              ONESHOT DISABLE
+AUTOSAVE N                   ONESHOT R
+BACKLIGHT                    ONEWIRE
+BEZIER                       ONEWIRE READ
+BIT                          ONEWIRE RESET
+BITBANG                      ONEWIRE WRITE
+BITSTREAM                    OPEN
+BLIT                         OPERATORS
+BLIT CLOSE                   OPTION PROFILING
+BLIT COMPRESSED              OR
+BLIT FLASH                   PAUSE
+BLIT FRAMEBUFFER             PEEK
+BLIT LOAD                    PIN
+BLIT MEMORY                  PIO
+BLIT MEMORY332               PIO CLEAR
+BLIT MERGE                   PIO CONFIGURE
+BLIT READ                    PIO DMA
+BLIT RESIZE                  PIO DMA RX
+BLIT WRITE                   PIO DMA RX OFF
+BLUETOOTH                    PIO DMA TX
+BLUETOOTH CONNECT            PIO DMA TX OFF
+BLUETOOTH DISCONNECT         PIO EXECUTE
+BLUETOOTH DISCONNECT SERIAL  PIO INIT
+BLUETOOTH FORGET             PIO INIT MACHINE
+BLUETOOTH SCAN               PIO INTERRUPT
+BLUETOOTH STATUS             PIO PROGRAM
+BLUETOOTH TEST               PIO PROGRAM LINE
+BLUETOOTH TEST STOP          PIO READ
+BOX                          PIO SET
+BYTE                         PIO SET BASE
+CALL                         PIO START
+CAMERA                       PIO STOP
+CAMERA CAPTURE               PIO SYNC
+CAMERA CAPTURE JPEG          PIO WRITE
+CAMERA CHANGE                PIO WRITEFIFO
+CAMERA CLOSE                 PIXEL
+CAMERA OPEN                  PLAY
+CAMERA REGISTER              PLAY ARRAY
+CAMERA TEST                  PLAY BBC
+CAMERA(OV2640)               PLAY BBC ENVELOPE
+CAMERA(OV5640)               PLAY BBC SOUND
+CASE                         PLAY CONTINUE
+CASE ELSE                    PLAY FLAC
+CAT                          PLAY HALT
+CHAIN                        PLAY LOAD
+CHDIR                        PLAY LOAD SOUND
+CIRCLE                       PLAY MIDI
+CLEAR                        PLAY MIDI CMD
+CLICK                        PLAY MIDI TEST
+CLOSE                        PLAY MIDIFILE
+CLS                          PLAY MODFILE
+CMM2                         PLAY MODSAMPLE
+CMM2 LOAD                    PLAY MODSAMPLE CHANGE
+CMM2 RUN                     PLAY MODSAMPLE STOP
+COLOR                        PLAY MP3
+COLOR AS INTEGER             PLAY NEXT
+COLOUR                       PLAY NOTE
+COLOUR MAP                   PLAY NOTE OFF
+CONFIGURE                    PLAY NOTE ON
+CONFIGURE LIST               PLAY PAUSE
+CONST                        PLAY PREVIOUS
+CONST SOLID                  PLAY RELEASE
+CONTINUE                     PLAY RESUME
+CONTINUE DO                  PLAY SAMPLE
+CONTINUE FOR                 PLAY SOUND
+COPY                         PLAY STOP
+COPY A2A                     PLAY STREAM
+CPU                          PLAY TONE
+CPU RESTART                  PLAY TTS
+CPU SLEEP                    PLAY TTS CLOSE
+CPU SPEED                    PLAY TTS FILE
+CSUB                         PLAY TTS VOICE
+CTRLVAL                      PLAY VOLUME
+DATA                         PLAY WAV
+DATA COLLECT                 POKE
+DATA DAMAGE                  POKE BYTE
+DATA LADDER                  POKE DISPLAY
+DATA SOLID                   POKE DISPLAY HRES
+DATE$                        POKE DISPLAY VRES
+DEFINEFONT                   POKE FLOAT
+DEVICE                       POKE INTEGER
+DEVICE BITSTREAM             POKE SHORT
+DEVICE CAMERA                POKE VAR
+DEVICE GAMEPAD               POKE WORD
+DEVICE HUMID                 POLYGON
+DEVICE KEYPAD                PORT
+DEVICE LCD                   PRINT
+DEVICE MOUSE                 PULSE
+DEVICE SERIALRX              PWM
+DEVICE SERIALTX              PWM SYNC
+DEVICE WII                   RAM
+DEVICE WS2812                RAM CHAIN
+DIM                          RAM ERASE
+DIM INTEGER                  RAM ERASE ALL
+DIM STRING                   RAM FILE
+DO                           RAM FILE LOAD
+DO UNTIL                     RAM LIST
+DO WHILE                     RAM LOAD
+DRAW3D                       RAM OVERWRITE
+DRAW3D CAMERA                RAM RUN
+DRAW3D CLOSE                 RAM SAVE
+DRAW3D CLOSE ALL             RANDOMIZE
+DRAW3D CREATE                RAY
+DRAW3D DIAGNOSE              RAY CAMERA
+DRAW3D HIDE                  RAY CAST
+DRAW3D HIDE ALL              RAY CELL
+DRAW3D LIGHT                 RAY CLOSE
+DRAW3D RESET                 RAY COLOUR
+DRAW3D RESTORE               RAY DEFINE
+DRAW3D ROTATE                RAY DOOR
+DRAW3D SET FLAGS             RAY DOOR CLEAR
+DRAW3D SHOW                  RAY DOOR CLOSE
+DRAW3D WRITE                 RAY MAP
+DRIVE                        RAY MINIMAP
+EDIT                         RAY MOVE
+EDIT FILE                    RAY RENDER
+ELSE                         RAY SPRITE
+ELSE IF                      RAY SPRITE CLEAR
+ELSEIF                       RAY SPRITE REMOVE
+END                          RAY TURN
+END CSUB                     RBOX
+END DEFINEFONT               READ
+END FUNCTION                 READ RESTORE
+END IF                       READ SAVE
+END SELECT                   REDIM
+END SUB                      REFRESH
+END TYPE                     REM
+ENDIF                        RENAME
+EPOCH                        RESOLUTION
+ERASE                        RESTORE
+ERROR                        RETURN
+ESCAPE CODES                 RMDIR
+EXECUTE                      RTC
+EXIT                         RTC GETREG
+EXIT DO                      RTC GETTIME
+EXIT FOR                     RTC SETREG
+EXIT FUNCTION                RTC SETTIME
+EXIT SUB                     RTC SETTIME MID$
+FILES                        RUN
+FILL                         SAVE
+FLAG                         SAVE COMPRESSED
+FLAGS                        SAVE COMPRESSED IMAGE
+FLASH                        SAVE CONTEXT
+FLASH CHAIN                  SAVE DATA
+FLASH DISK                   SAVE IMAGE
+FLASH DISK LOAD              SAVE PERSISTENT
+FLASH ERASE                  SAVE PNG
+FLASH ERASE ALL              SEEK
+FLASH LIST                   SELECT
+FLASH LOAD                   SELECT CASE
+FLASH LOAD IMAGE             SERVO
+FLASH MODBUFF                SETPIN
+FLASH MODBUFF LOAD           SETTICK
+FLASH OVERWRITE              SETTICK PAUSE
+FLASH RUN                    SETTICK RESUME
+FLASH SAVE                   SLEW
+FLASH UF2                    SORT
+FLUSH                        SOUND
 FM                           SPI CLOSE
 FONT                         SPI OPEN
 FONT CLOSE                   SPI READ
@@ -483,6 +483,7 @@ MEMORY SHARE STOP CLIENT     ZMODEM
 MEMORY SHARE STOP HOST       ZMODEM CRUNCH
 MEMORY UNPACK                ZMODEM RECEIVE
 MID$                         ZMODEM SEND
+MKDIR
 
 ~FUNCTIONS
 MMBasic functions
@@ -9370,6 +9371,12 @@ variables that receive the results (the first move, the flip moves and the
 second move); 'mountRA' and 'mountDec' describe where the mount is currently
 pointing, 'RAs' and 'DECs' are the target position and 'LST' is the local
 sidereal time from the LOCATION command.
+
+~SOUND
+SOUND freq [,dur] [,interrupt]
+
+The classic Maximite statement for a tone.  It is the same as PLAY TONE freq,
+freq [,dur] [,interrupt].
 
 ~SORT
 SORT array() [,indexarray()] [,flags] [,startposition] [,elementstosort]

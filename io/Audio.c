@@ -1744,6 +1744,24 @@ bool MIPS16 AudioKeeps(void) // (Kept, MMBasic.c)
 		return Kept(leftarray) || Kept(rightarray);
 	return false;
 }
+/* Fork: SOUND freq [, duration [, interrupt]], the classic Maximite statement. It is PLAY TONE freq, freq [, duration
+   [, interrupt]]: the frequency is worked out once, and the rest of the line is PLAY TONE's own. */
+void MIPS16 cmd_sound(void)
+{
+	unsigned char line[STRINGSIZE + 48];
+	unsigned char *was = cmdline;
+	getcsargs(&cmdline, 5);
+	if (!(argc == 1 || argc == 3 || argc == 5))
+		StandardError(2);
+	MMFLOAT f = getnumber(argv[0]);
+	int n = snprintf((char *)line, sizeof(line), "TONE %.9g,%.9g", (double)f, (double)f);
+	for (int i = 2; i < argc; i += 2)
+		n += snprintf((char *)line + n, sizeof(line) - n - 2, ",%s", argv[i]);
+	line[n] = line[n + 1] = 0;
+	cmdline = line;
+	cmd_play();
+	cmdline = was;
+}
 void MIPS16 cmd_play(void)
 {
 	unsigned char *tp;

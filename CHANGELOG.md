@@ -4,6 +4,16 @@ Releases of this fork, newest first. Each entry is taken from that release's not
 The name of a release is its git tag. Upstream's MMBasic version is given with each one, as upstream numbers its
 own release candidates differently.
 
+## [PicoMite-V8.00.00-tcc-elf-RC12](https://github.com/DnCraptor/pico-mm/releases/tag/PicoMite-V8.00.00-tcc-elf-RC12) — 31 December 2026
+
+Upstream MMBasic 8.00.00RC11 and the one commit after it (`91f6068`). [Notes](docs/PicoMite-V8.00.00-tcc-elf-RC12.md), [build audit](docs/PicoMite-V8-RC12-build-and-flash.md).
+
+- `SOUND freq [, duration [, interrupt]]`, the classic statement, is back in every build as `PLAY TONE freq, freq [, ...]`.
+- From upstream: TrueType fonts on the builds with loadable programs, the corrections of expressions, contexts, loops and `DIM`, WiFi that joins a lost network again, web server, TFTP and telnet fixes, `STEPPER`, PIO DMA.
+- PIO DMA in the fork's shared PIO code is stopped as upstream stops it, and a transfer without an interrupt no longer keeps the one before's.
+- `PC3`: Flash offset 2128 to 2160 KiB and program size 228 to 220 KiB, so its options and saved programs reset. `M2P2VGA` and `M1P2VGA`: BASIC heap 228 to 224 KiB.
+- No token has moved since RC11. 32 files.
+
 ## [PicoMite-V8.00.00-TCC-ELF-RC11](https://github.com/DnCraptor/pico-mm/releases/tag/PicoMite-V8.00.00-TCC-ELF-RC11) — 29 December 2026
 
 Upstream MMBasic 8.00.00RC9 and the 10 commits after it (`9b0f1ba`). [Notes](docs/PicoMite-V8.00.00-tcc-elf-RC11.md), [build audit](docs/PicoMite-V8-RC11-build-and-flash.md).

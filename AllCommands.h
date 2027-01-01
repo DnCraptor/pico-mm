@@ -120,6 +120,7 @@ void cmd_var(void);
 void cmd_flush(void);
 void cmd_drive(void);
 void cmd_play(void);
+void cmd_sound(void); /* Fork: SOUND, the classic statement, as PLAY TONE (io/Audio.c) */
 void cmd_text(void);
 void cmd_pixel(void);
 void cmd_circle(void);
@@ -757,6 +758,9 @@ void fun_frame(void);
 	/* GIT CLONE|STATUS|PULL|PUSH|LOG|CLOSE (14 Dec 2026): last, so that no other keyword's token moves */
 	{(unsigned char *)"GIT", T_CMD, 0, cmd_git},
 #endif
+	/* Fork: SOUND freq [, duration [, interrupt]] is PLAY TONE freq, freq [, ...]. The very last, in every build, so that
+	   no other keyword's token moves. */
+	{(unsigned char *)"Sound", T_CMD, 0, cmd_sound},
 
 {
 	(unsigned char *)"", 0, 0, cmd_null

@@ -16,7 +16,7 @@ Pico in BOOTSEL mode. [Builds](#builds) below says which file is for which
 board, and [`CHANGELOG.md`](CHANGELOG.md) lists the releases.
 
 The files are named as upstream names them, with the fork's release in place
-of the version: `PicoMitePicoCalcV8.00.00-tcc-elf-RC11.uf2`. The firmware
+of the version: `PicoMitePicoCalcV8.00.00-tcc-elf-RC12.uf2`. The firmware
 prints the same release under its sign-on line and at the top of
 `OPTION LIST`. It is `FORK_RELEASE` in [`Version.h`](Version.h);
 `python tools/release_name.py` lists every build with its file name.
@@ -25,8 +25,9 @@ prints the same release under its sign-on line and at the top of
 
 A release has one `.uf2` for each build. The file is named as upstream names
 it, with the fork's release in place of the version:
-`<file name>V8.00.00-tcc-elf-RC11.uf2`. "Build" is the name for `-DCOMPILE=`. The `.app`
-column says which builds run loadable programs, `PLAY TTS` and `OPEN "LPT1:"`.
+`<file name>V8.00.00-tcc-elf-RC12.uf2`. "Build" is the name for `-DCOMPILE=`. The `.app`
+column says which builds run loadable programs, TrueType fonts, `PLAY TTS`
+and `OPEN "LPT1:"`.
 
 ### RP2040
 
@@ -210,10 +211,11 @@ settings, I2S setup and PIO/DMA resources, and the
 ## Documentation
 
 [`CHANGELOG.md`](CHANGELOG.md) lists every release of the fork.
-The **PicoMite V8 native C/TCC/ELF RC11** release notes
-are in [`docs/PicoMite-V8.00.00-tcc-elf-RC11.md`](docs/PicoMite-V8.00.00-tcc-elf-RC11.md).
-The 32-configuration audit is in [RC11 build and Flash layout](docs/PicoMite-V8-RC11-build-and-flash.md).
-The [RC10 notes](docs/PicoMite-V8.00.00-tcc-elf-RC10.md) with their
+The **PicoMite V8 native C/TCC/ELF RC12** release notes
+are in [`docs/PicoMite-V8.00.00-tcc-elf-RC12.md`](docs/PicoMite-V8.00.00-tcc-elf-RC12.md).
+The 32-configuration audit is in [RC12 build and Flash layout](docs/PicoMite-V8-RC12-build-and-flash.md).
+The [RC11 notes](docs/PicoMite-V8.00.00-tcc-elf-RC11.md) with their
+[build audit](docs/PicoMite-V8-RC11-build-and-flash.md), the [RC10 notes](docs/PicoMite-V8.00.00-tcc-elf-RC10.md) with their
 [build audit](docs/PicoMite-V8-RC10-build-and-flash.md), the [RC9 notes](docs/PicoMite-V8.00.00-tcc-elf-RC9.md) with their
 [build audit](docs/PicoMite-V8-RC9-build-and-flash.md), the
 [RC8 notes](docs/PicoMite-V8.00.00-tcc-elf-RC8.md) with their
@@ -236,13 +238,12 @@ examples and tests in [`C/`](C/).
 
 ## TODO
 
-Open items as of RC11.
+Open items as of RC12.
 
-- [ ] **Hardware acceptance of RC11.** No build of this release has been run on a board.
-- [ ] **`M2P2VGA`, `M1P2VGA`: 16 bytes of RAM left**, so the next growth will not link, and the C heap is 2064 bytes where upstream's notes ask for 4096. Taking 4 KiB from the BASIC heap would settle both: [`configuration.h:348`](configuration.h), `HEAP_MEMORY_SIZE (228 * 1024)`.
-- [ ] **`PICOUSB`: 320 bytes of RAM left**, a C heap of 2368 bytes: [`CMakeLists.txt:1160`](CMakeLists.txt), `PICO_HEAP_SIZE=0x800`.
-- [ ] **`PC3`: 3.5 KiB of Flash left.** The offset cannot rise by 16 KiB: the system area must end below 3072 KiB ([`misc/FileIO.c:751`](misc/FileIO.c)). The next growth has to take 4 KiB from its program size, which resets its options: [`configuration.h:101`](configuration.h).
-- [ ] **`PICOCALC` does not check its module.** It sets 436 MHz and the PSRAM on GP47 whatever the module is ([`core/MM_Misc.c:4207`](core/MM_Misc.c), called from [`PicoMite.c:4188`](PicoMite.c)). On an RP2350A or without PSRAM it should say so and stop.
+- [ ] **Hardware acceptance of RC12.** No build of this release has been run on a board.
+- [ ] **`PICOUSB`, `WEB`: 36 and 80 bytes of RAM left**, so the next growth will not link. Each needs 4 KiB taken from its BASIC heap: [`configuration.h`](configuration.h), `HEAP_MEMORY_SIZE (152 * 1024)` (line 768) and `(108 * 1024)` (line 528). `PICOUSB`'s C heap is 2084 bytes, where upstream's notes ask for 4096.
+- [ ] **`PICO`: 6.8 KiB of Flash left** under 1040 KiB: [`configuration.h:818`](configuration.h). The next 16 KiB step resets its options.
+- [ ] **`PICOCALC` does not check its module.** It sets 436 MHz and the PSRAM on GP47 whatever the module is ([`core/MM_Misc.c:4204`](core/MM_Misc.c), called from [`PicoMite.c:4204`](PicoMite.c)). On an RP2350A or without PSRAM it should say so and stop.
 - [ ] **C API documentation: `pm_pio_encode_shiftctrl`.** Its `join_rx` and `join_tx` are named the wrong way round: bit 30 is FJOIN_TX and bit 31 is FJOIN_RX. The bits are as BASIC's `PIO(SHIFTCTRL` sets them; only the names are wrong: [`docs/PicoMite-native-C-support.md:1201`](docs/PicoMite-native-C-support.md), [`core/tcc/include/picomite/pio.h:37`](core/tcc/include/picomite/pio.h).
-- [ ] **`OPTION KEYBOARD REPEAT` on the PS/2 builds.** The command exists only for USB and Bluetooth keyboards ([`core/MM_Misc.c:6215`](core/MM_Misc.c)), so a program that uses it stops with an error on a PS/2 build.
+- [ ] **`OPTION KEYBOARD REPEAT` on the PS/2 builds.** The command exists only for USB and Bluetooth keyboards ([`core/MM_Misc.c:6212`](core/MM_Misc.c)), so a program that uses it stops with an error on a PS/2 build.
 - [ ] **`build-v8-merge.bat`, `buildpicomite.bat`.** The release file names (`tools/release_name.py`) have not been tried on Windows.

@@ -39,6 +39,6 @@ list all
    release. The firmware prints it under the sign-on line and at the top of OPTION LIST, so that a report says which
    release it is from; VERSION above stays upstream's, as MM.VER and MM.INFO(VERSION) do. The release files are named
    after it too (tools/release_name.py). */
-#define FORK_RELEASE "PicoMite-V8.00.00-tcc-elf-RC11"
+#define FORK_RELEASE "PicoMite-V8.00.00-tcc-elf-RC12"
 #define FORK_SIGNON "Release " FORK_RELEASE "\r\n"
 /*  @endcond */
