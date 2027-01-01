@@ -36,6 +36,8 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF
 #include "MMBasic_Includes.h"
 #include "Hardware_Includes.h"
 #include "core/pm_api.h"
+#include "TTF.h"
+#include "Lpt.h"
 #include "hardware/flash.h"
 #include "hardware/dma.h"
 #include "hardware/structs/watchdog.h"
@@ -303,6 +305,13 @@ void StructTableForget(void)
 	g_structcnt = 0;
 	g_StructArg = -1;
 }
+void MIPS16 StructTableFree(void) // (while the bitmap describes it)
+{
+	for (int i = 0; i < MAX_STRUCT_TYPES; i++)
+		if (g_structtbl[i] != NULL)
+			FreeMemorySafe((void **)&g_structtbl[i]);
+	g_structcnt = 0;
+}
 
 #endif
 
@@ -372,18 +381,23 @@ void MIPS16 __not_in_flash_func(cmd_inc)(void)
 			if (g_StructMemberType & T_STR)
 				size = g_StructMemberSize;
 #endif
+			unsigned char *was = StringKept(p, argv[2], E_END); // (the old value as it was before a FUNCTION, as in s$ = s$ + ...)
 			q = getstring(argv[2]);
-			if (*p + *q > size)
+			if (*was + *q > size)
 				error("String too long");
-			Mstrcat(p, q);
+			Mstrcat(was, q);
+			if (was != p)
+				Mstrcpy(p, was);
 		}
 		else if (vtype & T_NBR)
 		{
-			(*(MMFLOAT *)p) = (*(MMFLOAT *)p) + getnumber(argv[2]);
+			MMFLOAT was = *(MMFLOAT *)p; // (first: a FUNCTION in the amount can change it)
+			*(MMFLOAT *)p = was + getnumber(argv[2]);
 		}
 		else if (vtype & T_INT)
 		{
-			*(long long int *)p = *(long long int *)p + getinteger(argv[2]);
+			long long int was = *(long long int *)p;
+			*(long long int *)p = was + getinteger(argv[2]);
 		}
 		else
 			SyntaxError();
@@ -708,7 +722,12 @@ void array_set(unsigned char *tp)
 	evaluate(argv[0], &f, &i64, &s, &t, false);
 	if (t & T_STR)
 	{
+		unsigned char *was = GetTempStrMemory(); // (a copy: it can be an element of the array)
+		Mstrcpy(was, s);
+		s = was;
 		card1 = parsestringarray(argv[2], &a1str, 2, 0, dims, true, &size);
+		if (*s > size)
+			error("String too long");
 		copy = (int)size + 1;
 		memset(a1str, 0, copy * card1);
 		if (*s)
@@ -772,7 +791,8 @@ void array_add(unsigned char *tp)
 		if (!(t & T_STR))
 			SyntaxError();
 		;
-		toadd = s; // (evaluated once: a function with an effect of its own was called twice)
+		toadd = GetTempStrMemory(); // (evaluated once: a function with an effect of its own was called twice;
+		Mstrcpy(toadd, s);			// a copy, as it can be an element of the array written to)
 		card2 = parsestringarray(argv[4], &a2str, 3, 0, dims, true, &size2);
 		if (card1 != card2)
 			StandardError(16);
@@ -1596,6 +1616,9 @@ void MIPS16 ListFile(char *pp, int all)
 		/* LIST ALL #n, file$: the file as it is - every line, blank ones and tabs included, unwrapped - each line
 		   ended CR LF, for a printer or a copy in another file (the screen's word wrap is for the screen). */
 		int c, midline = 0;
+#ifdef LOADER
+		LptListed(ConsoleRedirect, pp); // (its name heads the pages: Lpt.c)
+#endif
 		while (!FileEOF(fnbr))
 		{
 			c = MMfgetc(fnbr);
@@ -2232,6 +2255,9 @@ static void MIPS16 do_list(void)
 				CurrentX = 0;
 				CurrentY = 0;
 			}
+#ifdef LOADER
+			LptListed(ConsoleRedirect, NULL); // (the program's name heads the pages: Lpt.c)
+#endif
 			ListProgram(ProgMemory, true);
 			checkend(p);
 		}
@@ -2820,9 +2846,9 @@ void cmd_help(void)
 		MMPrintString("Enter help and the name of the command or function\r\nUse * for multicharacter wildcard or ? for single character wildcard\r\n");
 		return;
 	}
-	int fnbr = FindFreeFileNbr();
 	char *buff = GetTempStrMemory();
 	char *p = (char *)getCstring(argv[0]);
+	int fnbr = FindFreeFileNbr();
 	skipspace(p);
 	if (!BasicFileOpen(name, fnbr, FA_READ))
 		return;
@@ -2857,19 +2883,40 @@ void MIPS16 cmd_RunCMM2(void)
 	do_run(cmdline, true);
 }
 
+/* Is a loop that began at this level the running SUB's, for EXIT and CONTINUE: its own, or the one that a GOSUB in it was
+   made in (a GOSUB is a level too). A caller's is not: EXIT FOR in a SUB ended the loop that called it, and the program
+   went on after that loop with the SUB still running. */
+static bool LoopOurs(int level)
+{
+	for (int k = gosubindex, n = g_LocalIndex; n > level; n--)
+		if (--k < 0 || substack[k] != NULL)
+			return false;
+	return true;
+}
+// the loop that EXIT FOR and CONTINUE FOR are in: the top of the stack, without a FOR whose values failed (ForPush)
+static struct s_forstack *ForTop(void)
+{
+	while (g_forindex > 0 && g_forstack[g_forindex - 1].forptr == ForHalf && LoopOurs(g_forstack[g_forindex - 1].level))
+		g_forindex--;
+	if (g_forindex == 0 || !LoopOurs(g_forstack[g_forindex - 1].level))
+		error("No FOR loop is in effect");
+	return &g_forstack[g_forindex - 1];
+}
+static void NeedDo(void)
+{
+	if (g_doindex == 0 || !LoopOurs(g_dostack[g_doindex - 1].level))
+		error("No DO loop is in effect");
+}
 void MIPS16 cmd_continue(void)
 {
 	if (*cmdline == tokenFOR)
 	{
-		if (g_forindex == 0)
-			error("No FOR loop is in effect");
-		nextstmt = g_forstack[g_forindex - 1].nextptr;
+		nextstmt = ForTop()->nextptr;
 		return;
 	}
 	if (checkstring(cmdline, (unsigned char *)"DO"))
 	{
-		if (g_doindex == 0)
-			error("No DO loop is in effect");
+		NeedDo();
 		nextstmt = g_dostack[g_doindex - 1].loopptr;
 		return;
 	}
@@ -2880,8 +2927,15 @@ void MIPS16 cmd_continue(void)
 	if (ContinuePoint == NULL)
 		error("Cannot continue");
 	//    IgnorePIN = false;
+	LiveCalls = LiveLocals = 0;		   // (its calls run on: LiveFromHere)
 	g_LocalIndex = ContinueLocalIndex; // a break in a SUB: its locals, and its END SUB clears its level, not level 0 (every variable)
 	nextstmt = ContinuePoint;
+	if (ProgMemory != ContinueProgram)
+	{ // a slot's program (FLASH RUN): the prompt has made the program memory's ready for the line typed
+		ProgMemory = ContinueProgram;
+		PrepareProgram(false);
+	}
+	CurrentLinePtr = ContinueLine; // (PrepareProgram leaves NULL)
 }
 
 void MIPS16 cmd_new(void)
@@ -2912,7 +2966,17 @@ void MIPS16 cmd_clear(void)
 	checkend(cmdline);
 	if (g_LocalIndex)
 		error("Invalid in a subroutine");
-	ClearVars(0, true);
+	if (CurrentLinePtr == NULL)
+	{ // (at the prompt: a program that has ended leaves these on, for CONTINUE)
+		UserInterruptsOff();
+		for (int i = 0; i <= MAXPID; i++)
+			PIDchannels[i].interrupt = NULL;
+#ifdef GUICONTROLS
+		GuiListsForget();
+#endif
+	}
+	NoneKept();
+	ClearVarsOnly(true);
 }
 
 void cmd_goto(void)
@@ -3378,6 +3442,28 @@ static inline unsigned char *CmdTokenBefore(unsigned char *p)
 	return p - sizeof(CommandToken);
 }
 
+// The THEN statement of a single-line IF with an ELSE is run by cmd_if itself, and PAUSE, THREAD WAIT and the others that
+// an interrupt cuts short run again after the routine: from this IF, which is kept here (each thread has its own:
+// Thread.c), and its condition, known to be true, is not worked out again
+unsigned char *IfResume = NULL;
+static __attribute__((noinline)) bool IfGoesOn(const unsigned char *token)
+{
+	bool again;
+	if (InterruptReturn != NULL)
+		return false; // (an IF in the interrupt's routine)
+	again = IfResume == token;
+	IfResume = NULL;
+	return again;
+}
+static __attribute__((noinline)) void IfThenElse(unsigned char *stmt, unsigned char *token)
+{
+	bool routine = InterruptReturn != NULL;
+	CmdTokenPtr = token; // (a FUNCTION in the condition left its own: the statement went on at that one's END FUNCTION)
+	execute_one_command(stmt);
+	if (!routine && InterruptReturn == token)
+		IfResume = token;
+}
+
 #if LOWRAM
 void MIPS16 __not_in_flash_func(cmd_if)(void) // (in RAM on LOWRAM too since the RAM review of 2026-10-02)
 {
@@ -3433,7 +3519,7 @@ retest_an_if:
 		SyntaxError();
 	;
 
-	r = (getnumber(argv[0]) != 0); // evaluate the expression controlling the if statement
+	r = (IfResume != NULL && IfGoesOn(if_token_addr)) || getnumber(argv[0]) != 0; // evaluate the expression controlling the if statement
 
 	if (r)
 	{
@@ -3464,7 +3550,7 @@ retest_an_if:
 				{
 					// this is a full IF THEN ELSE and the statement we want to execute is between the THEN & ELSE
 					// this is handled by a special routine
-					execute_one_command(argv[2]);
+					IfThenElse(argv[2], if_token_addr);
 				}
 				else
 				{
@@ -3682,6 +3768,7 @@ void do_end(bool ecmd)
 		THREADS_STOP(); // END, actual or implied: no other thread runs from here on (Thread.c; not an error's
 						// do_end, whose landing lists where each thread was)
 	ConsoleRedirect = 0; // a Ctrl-C in LIST ALL #n etc: what follows is for the console
+	ContextBack();		 // an error or a Ctrl-C in EDIT FILE: the program's variables
 #ifdef rp2350
 	// On runtime error termination, abort steppers to a safe state.
 	// Keeps the 100kHz IRQ running and preserves axis configuration.
@@ -3694,25 +3781,11 @@ void do_end(bool ecmd)
 
 	/* END must preserve resident-owned PIO DMA, as ClearExternalIO does.
 	 * Stop ordinary BASIC/RUN DMA, but leave the resident data/reload pair. */
-	if (!pm_resident_dma_owned(0)) {
-		dma_hw->abort = ((1u << dma_rx_chan2) | (1u << dma_rx_chan));
-		if (dma_channel_is_busy(dma_rx_chan))
-			dma_channel_abort(dma_rx_chan);
-		if (dma_channel_is_busy(dma_rx_chan2))
-			dma_channel_abort(dma_rx_chan2);
-	}
-	if (!pm_resident_dma_owned(1)) {
-		dma_hw->abort = ((1u << dma_tx_chan2) | (1u << dma_tx_chan));
-		if (dma_channel_is_busy(dma_tx_chan))
-			dma_channel_abort(dma_tx_chan);
-		if (dma_channel_is_busy(dma_tx_chan2))
-			dma_channel_abort(dma_tx_chan2);
-	}
-	dma_hw->abort = ((1u << ADC_dma_chan2) | (1u << ADC_dma_chan));
-	if (dma_channel_is_busy(ADC_dma_chan))
-		dma_channel_abort(ADC_dma_chan);
-	if (dma_channel_is_busy(ADC_dma_chan2))
-		dma_channel_abort(ADC_dma_chan2);
+	if (!pm_resident_dma_owned(0))
+		DMAPairStop(dma_rx_chan, dma_rx_chan2);
+	if (!pm_resident_dma_owned(1))
+		DMAPairStop(dma_tx_chan, dma_tx_chan2);
+	DMAPairStop(ADC_dma_chan, ADC_dma_chan2);
 #ifdef PICOMITE
 	if (mergerunning)
 	{
@@ -3735,6 +3808,7 @@ void do_end(bool ecmd)
 		{
 			if (FindSubFun((unsigned char *)"MM.END", 0) >= 0 && checkstring(argv[0], (unsigned char *)"NOEND") == NULL)
 			{
+				LiveFromHere(); // (END does not go back to the SUB or FUNCTION it is in)
 				ExecuteProgram((unsigned char *)"MM.END\0");
 				if (Option.SerialConsole)
 					while (ConsoleTxBufHead != ConsoleTxBufTail)
@@ -3761,6 +3835,7 @@ void do_end(bool ecmd)
 		}
 		else if (FindSubFun((unsigned char *)"MM.END", 0) >= 0)
 		{
+			LiveFromHere();
 			ExecuteProgram((unsigned char *)"MM.END\0");
 			if (Option.SerialConsole)
 				while (ConsoleTxBufHead != ConsoleTxBufTail)
@@ -3810,12 +3885,11 @@ void do_end(bool ecmd)
 	}
 	AbortEnd = false;
 	CloseAllFiles();
-	ADCDualBuffering = 0;
+	ADCStop(); // (ADC RUN's DMA went on into its arrays)
 	WatchdogSet = false;
 	WDTimer = 0;
 	hw_clear_bits(&watchdog_hw->ctrl, WATCHDOG_CTRL_ENABLE_BITS);
 	_excep_code = 0;
-	dmarunning = false;
 	multi = false;
 	WAVInterrupt = NULL;
 	WAVcomplete = 0;
@@ -4090,36 +4164,65 @@ extern unsigned int psmap[PSMAPWORDS];
 extern int g_hashlistpointer;
 extern int g_StrTmpIndex;
 extern bool g_TempMemoryIsChanged;
+/***********************************************************************************************
+ SAVE CONTEXT and LOAD CONTEXT, and CHAIN and EDIT FILE, which put the variables aside in the same way
+
+ The heap has more in it than the program's variables: the open files, BLIT, SPRITE and COM buffers, the GUI's texts,
+ the modules (SQL, PLAY TTS), a web server's requests... C pointers all over the firmware know where those are, and an
+ interrupt can be using one, so they are not the context's: they stay as and where they are, whatever comes back round
+ them. The copy has the whole heap, but its map of the pages in use has only the blocks that are the program's own
+ (CtxOwns), and only those come back. (The map had them all once: LOAD CONTEXT then put back what a file, a sprite or a
+ database had been at the SAVE, over what it was now, and what had been made since lost its memory to a variable.)
+
+ If something made since the SAVE is now where a variable has to go, LOAD CONTEXT is an error, before anything has
+ changed. CHAIN and EDIT FILE have nothing like that which matters: it loses its place.
+***********************************************************************************************/
+static unsigned char *CtxFont; // LOAD FONT's font at the SAVE
+static uint32_t CtxProgram;	   // and which program it was (ProgramStamp): the next two tables are that one's
+#ifdef STRUCTENABLED
+#define CTXSTRUCTS(X) X(g_structtbl) X(g_structcnt)
+#else
+#define CTXSTRUCTS(X)
+#endif
+// where the program is: only EDIT FILE's way back needs these (LOAD CONTEXT leaves the calls and the loops as they are)
+#define CTXPLACE(X) X(g_LocalIndex) X(gosubstack_main) X(g_forindex) X(g_doindex) X(g_forstack_main) X(g_dostack_main) X(ContinuePoint)
+// and what it has: g_slotrec the last, before the heap, with the records it points to
+#define CTXVARS(X)                                                                                               \
+	X(CtxFont) X(CtxProgram) X(iftab) X(iftab_count) X(iftab_capacity) X(iftab_lib_count) CTXSTRUCTS(X)          \
+	X(g_StrTmpIndex) X(g_TempMemoryIsChanged) X(g_StrTmp_main) X(g_StrTmpLocalIndex_main) X(g_OptionBase)        \
+	X(g_DimUsed) X(maxlocalvars) X(maxglobalvars) X(g_varcnt) X(g_Globalvarcnt) X(g_Localvarcnt) X(g_hashlistpointer) X(g_hashlist_main)          \
+	X(g_varmem) X(g_slotrec)
+#define CTXITEM(v) {(void *)&v, sizeof(v)},
+#define CTXSIZE(v) +sizeof(v)
+#define CTXONE(v) +1
+static const struct
+{
+	void *p;
+	uint32_t n;
+} CtxItem[] = {CTXPLACE(CTXITEM) CTXVARS(CTXITEM)};
+#define CTXPLACES (0 CTXPLACE(CTXONE))
+// where each part of the copy is, from its start: the items, the heap, its map and, with PSRAM, that one's map
+#define CTX_HEAP (0 CTXPLACE(CTXSIZE) CTXVARS(CTXSIZE))
+#define CTX_MAP (CTX_HEAP + heap_memory_size)
+#define CTX_PSMAP (CTX_MAP + sizeof(mmap))
+#define CTX_FILE_BYTES (CTX_PSMAP + 4) // the file /.vars: its last word is the mark
+static lfs_file_t *CtxFile;			   // it, open, or NULL: the copy is in the PSRAM
+bool CtxCleared = false;			   // the arrays in PSRAM are there still, with no variable: SAVE CONTEXT CLEAR left them
 #if defined(rp2350)
-/* Everything SaveContext writes below goes into the 384 KB at the base of the
-   2 MB PSRAM reserve, immediately under RAM slot 1, and nothing checked that it
-   fits - an overflow would run into that slot in silence.  heap_memory_size is
-   a variable, but the only paths that change it are the boot-time resolution
-   resizes, which trade heap for a bigger framebuffer and so only ever shrink
-   it; HEAP_MEMORY_SIZE is therefore its ceiling.  Keep this list in step with
-   the copies below. */
-#define CONTEXT_BYTES 0x60000 // (the 384 KB under RAM slot 1)
-#define CONTEXT_FIXED_BYTES(heap) (sizeof(g_StrTmpIndex) + sizeof(g_TempMemoryIsChanged) +   \
-								   sizeof(g_StrTmp_main) + sizeof(g_StrTmpLocalIndex_main) +           \
-								   sizeof(g_LocalIndex) + sizeof(g_OptionBase) +             \
-								   sizeof(g_DimUsed) + sizeof(g_varcnt) +                    \
-								   sizeof(g_Globalvarcnt) + sizeof(g_Localvarcnt) +          \
-								   sizeof(g_hashlistpointer) + sizeof(g_forindex) +          \
-								   sizeof(g_doindex) +                                       \
-								   sizeof(struct s_forstack) * MAXFORLOOPS +                 \
-								   sizeof(struct s_dostack) * MAXDOLOOPS +                   \
-								   sizeof(g_slotrec) + sizeof(g_varmem) +                    \
-								   sizeof(g_hashlist_main) +                                      \
-								   ((heap) + 256) + sizeof(mmap) + sizeof(psmap))
-_Static_assert(CONTEXT_FIXED_BYTES(HEAP_MEMORY_SIZE) <= CONTEXT_BYTES,
+/* There it is the 384 KB at the base of the reserve, immediately under RAM slot 1, and nothing else checked that it
+   fits - an overflow would run into that slot in silence.  heap_memory_size is a variable, but the only paths that
+   change it are the boot-time resolution resizes, which trade heap for a bigger framebuffer and so only ever shrink
+   it; HEAP_MEMORY_SIZE is therefore its ceiling. */
+#define CONTEXT_BYTES 0x60000 // (the 384 KB under RAM slot 1; the last word is the mark)
+_Static_assert(CTX_HEAP + HEAP_MEMORY_SIZE + sizeof(mmap) + sizeof(psmap) <= CONTEXT_BYTES - 4,
 			   "the SaveContext image no longer fits below the RAM slots");
 /* A chunk of variables' records in PSRAM (GetVarMemory puts one there when
    the SRAM heap is full) is not in the heap's copy, and the program can go on
    to use its records again (SAVE CONTEXT CLEAR, CHAIN), so its 2 KB follow the
-   heap's copy: each global chunk, then each local one, in g_varmem's order,
+   maps: each global chunk, then each local one, in g_varmem's order,
    which RestoreContext has put back before it copies them.  save: the chunks
-   to p, else from p.  Returns the chunks in PSRAM, and p moved past them. */
-static int ContextPSChunks(uint8_t **p, bool save)
+   to p, else from p.  Returns the chunks in PSRAM. */
+static int MIPS16 ContextPSChunks(uint8_t *p, bool save)
 {
 	int k, n = 0;
 	const int bytes = VARCHUNK * sizeof(struct s_vartbl);
@@ -4133,233 +4236,536 @@ static int ContextPSChunks(uint8_t **p, bool save)
 		if (p == NULL)
 			continue; // (counting)
 		if (save)
-			memcpy(*p, c, bytes);
+			memcpy(p, c, bytes);
 		else
-			memcpy(c, *p, bytes);
-		*p += bytes;
+			memcpy(c, p, bytes);
+		p += bytes;
 	}
 	return n;
 }
 #endif
-void SaveContext(void)
+// n bytes of the copy, from at
+static void MIPS16 CtxRead(uint32_t at, void *to, int n)
 {
+#if defined(rp2350)
+	if (CtxFile == NULL)
+	{
+		memcpy(to, (uint8_t *)PSRAMbase + PSRAMsize + at, n);
+		return;
+	}
+#endif
+	lfs_file_seek(&lfs, CtxFile, at, LFS_SEEK_SET);
+	lfs_file_read(&lfs, CtxFile, to, n);
+}
+// the next n bytes of it: false if there is no room
+static bool MIPS16 CtxWrite(uint32_t *at, const void *from, int n)
+{
+#if defined(rp2350)
+	if (CtxFile == NULL)
+	{
+		memcpy((uint8_t *)PSRAMbase + PSRAMsize + *at, from, n);
+		*at += n;
+		return true;
+	}
+#endif
+	return lfs_file_write(&lfs, CtxFile, from, n) == n;
+}
+// its mark: of this firmware, whose memory is laid out as it was
+static uint32_t MIPS16 CtxMark(void)
+{
+	return 0x5B000000 ^ (uint32_t)MMHeap ^ ((uint32_t)&g_varmem << 3) ^ heap_memory_size;
+}
+// is the block at p the program's own, which it has again after LOAD CONTEXT
+static bool MIPS16 CtxOwns(const void *p)
+{
+#ifdef STRUCTENABLED
+	for (int i = 0; i < MAX_STRUCT_TYPES; i++)
+		if (p == g_structtbl[i])
+			return true;
+#endif
+#ifndef PICOMITEMIN
+	if (p == LoadedFont)
+		return true;
+#endif
+	return p == iftab || VarOwns(p);
+}
+#define CTXPAGE(m, p) ((m)[(p) >> 2] >> ((p) & 3) * PAGEBITS & 3) // page p's bits in map m
+enum
+{
+	CTX_OWN,   // m keeps only the program's own blocks
+	CTX_CHECK, // can every block that is not the program's stay where it is? (a page of it that s has in use: no)
+	CTX_LOSE   // those that cannot go from m
+};
+// each block of the heap at base, whose pages in use are in the map m; s: the saved one. A block of the PSRAM that is the
+// same in both is a variable's: SAVE CONTEXT CLEAR leaves those, because their contents are not in the copy
+static bool MIPS16 CtxWalk(uint8_t *m, const uint8_t *s, uint32_t base, uint32_t pages, int op)
+{
+	uint32_t p, q, k;
+	bool over, same;
+	for (p = 0; p < pages; p = q)
+	{
+		q = p + 1;
+		if (!(p & 3) && m[p >> 2] == 0)
+			q = p + 4;
+		if (!(CTXPAGE(m, p) & PUSED))
+			continue;
+		over = false;
+		same = s != NULL && (p == 0 || CTXPAGE(s, p - 1) != PUSED);
+		for (k = p; s != NULL; k++)
+		{
+			if (CTXPAGE(s, k))
+				over = true;
+			if (CTXPAGE(s, k) != CTXPAGE(m, k))
+				same = false;
+			if (CTXPAGE(m, k) != PUSED || k + 1 == pages)
+				break;
+		}
+		while (CTXPAGE(m, q - 1) == PUSED && q < pages)
+			q++;
+		if (op == CTX_CHECK)
+		{
+			void *a = (void *)(base + p * PAGESIZE);
+#ifndef PICOMITEMIN
+			if (a == CtxFont)
+				same = false; // (LOAD FONT's: another one frees it)
+#endif
+			if (over && !(same && base != (uint32_t)MMHeap && CtxCleared) && !CtxOwns(a))
+				return false;
+		}
+		else if (op == CTX_LOSE ? over : !CtxOwns((void *)(base + p * PAGESIZE)))
+			for (k = p; k < q; k++)
+				m[k >> 2] &= ~(3 << (k & 3) * PAGEBITS);
+	}
+	return true;
+}
+// where the item at p is in the copy
+static uint32_t MIPS16 CtxAt(const void *p)
+{
+	uint32_t at = 0;
+	for (int i = 0; CtxItem[i].p != p; i++)
+		at += CtxItem[i].n;
+	return at;
+}
+// which variable the address p is in, and where: another number for another one, 0 for none
+static uint32_t MIPS16 CtxVar(const void *p)
+{
+	int slot = p == NULL ? -1 : VarAt(p);
+	if (slot < 0)
+		return 0;
+	uint32_t h = ((uint32_t)VREC(slot) ^ (uint32_t)VarData(VREC(slot)) << 7) | 1;
+	for (int i = 0; i < (int)offsetof(struct s_vartbl, val); i++)
+		h = h * 31 + ((uint8_t *)VREC(slot))[i];
+	return h | 1;
+}
+// the variable in slot is the same one in the copy, in the same place
+static bool MIPS16 CtxSame(int slot)
+{
+	struct s_vartbl *r = VREC(slot), *was, rec;
+	CtxRead(CtxAt(&g_slotrec) + slot * sizeof(r), &was, sizeof(was));
+	if (was != r || (uint32_t)r - (uint32_t)MMHeap >= heap_memory_size)
+		return false;
+	CtxRead(CTX_HEAP + (uint32_t)r - (uint32_t)MMHeap, &rec, sizeof(rec));
+	if (memcmp(&rec, r, VAR_INLINE_STR(r) ? offsetof(struct s_vartbl, dimtbl) : offsetof(struct s_vartbl, val)))
+		return false;
+	return VarData(r) == NULL || rec.val.s == r->val.s;
+}
+void MIPS16 SaveContext(void)
+{
+	uint8_t own[sizeof(mmap)];
+	uint32_t at = 0, mark = CtxMark();
+	bool good = true;
+	lfs_file_t file;
+	/* (the file's buffer is not littlefs's own, which is a page of the heap on some builds (LfsBuffer): the heap's copy had
+	   it as in use, and putting the heap back wrote over it, or gave back a page that was an array's) */
+	struct lfs_file_config cfg = {0};
+	CtxFile = NULL;
 #if defined(rp2350)
 	/* before anything changes: the chunks of records in PSRAM must fit after
-	   the heap's copy (only a program whose arrays filled the SRAM heap has any) */
-	if (PSRAMsize && CONTEXT_FIXED_BYTES(heap_memory_size) + ContextPSChunks(NULL, true) * VARCHUNK * sizeof(struct s_vartbl) > CONTEXT_BYTES)
+	   the maps (only a program whose arrays filled the SRAM heap has any) */
+	if (PSRAMsize && CTX_PSMAP + sizeof(psmap) + ContextPSChunks(NULL, true) * VARCHUNK * sizeof(struct s_vartbl) > CONTEXT_BYTES - 4)
 		error("Not enough room to save the context: % chunks of variables are in PSRAM", ContextPSChunks(NULL, true));
+	if (!PSRAMsize)
 #endif
-	CloseAudio(1);
-	/* the symbol bindings live in the heap and belong to this program: keep
-	   them out of the snapshot (see the end of RestoreContext) */
-	SymBindFree();
-	NameIndexFree(); // (so is the index of names: rebuilt below)
-#if defined(rp2350)
-	/* free the stepper ISR's finished arc buffers before the heap is
-	   snapshotted, so the snapshot holds no pending links */
-	extern void StepperReclaimRetired(void);
-	StepperReclaimRetired();
-#endif
-#if defined(rp2350)
-	if (PSRAMsize)
 	{
-		ClearTempMemory();
-		uint8_t *p = (uint8_t *)PSRAMbase + PSRAMsize;
-		memcpy(p, &g_StrTmpIndex, sizeof(g_StrTmpIndex));
-		p += sizeof(g_StrTmpIndex);
-		memcpy(p, &g_TempMemoryIsChanged, sizeof(g_TempMemoryIsChanged));
-		p += sizeof(g_TempMemoryIsChanged);
-		memcpy(p, (void *)g_StrTmp, sizeof(g_StrTmp_main));
-		p += sizeof(g_StrTmp_main);
-		memcpy(p, (void *)g_StrTmpLocalIndex, sizeof(g_StrTmpLocalIndex_main));
-		p += sizeof(g_StrTmpLocalIndex_main);
-		memcpy(p, &g_LocalIndex, sizeof(g_LocalIndex));
-		p += sizeof(g_LocalIndex);
-		memcpy(p, &g_OptionBase, sizeof(g_OptionBase));
-		p += sizeof(g_OptionBase);
-		memcpy(p, &g_DimUsed, sizeof(g_DimUsed));
-		p += sizeof(g_DimUsed);
-		memcpy(p, &g_varcnt, sizeof(g_varcnt));
-		p += sizeof(g_varcnt);
-		memcpy(p, &g_Globalvarcnt, sizeof(g_Globalvarcnt));
-		p += sizeof(g_Globalvarcnt);
-		memcpy(p, &g_Localvarcnt, sizeof(g_Localvarcnt));
-		p += sizeof(g_Localvarcnt);
-		memcpy(p, &g_hashlistpointer, sizeof(g_hashlistpointer));
-		p += sizeof(g_hashlistpointer);
-		memcpy(p, &g_forindex, sizeof(g_forindex));
-		p += sizeof(g_forindex);
-		memcpy(p, &g_doindex, sizeof(g_doindex));
-		p += sizeof(g_doindex);
-		memcpy(p, g_forstack, sizeof(struct s_forstack) * MAXFORLOOPS);
-		p += sizeof(struct s_forstack) * MAXFORLOOPS;
-		memcpy(p, g_dostack, sizeof(struct s_dostack) * MAXDOLOOPS);
-		p += sizeof(struct s_dostack) * MAXDOLOOPS;
-		memcpy(p, g_slotrec, sizeof(g_slotrec)); // (the records themselves are in the heap)
-		p += sizeof(g_slotrec);
-		memcpy(p, &g_varmem, sizeof(g_varmem));
-		p += sizeof(g_varmem);
-		memcpy(p, g_hashlist, sizeof(g_hashlist_main));
-		p += sizeof(g_hashlist_main);
-		memcpy(p, MMHeap, heap_memory_size + 256);
-		p += heap_memory_size + 256;
-		memcpy(p, mmap, sizeof(mmap));
-		p += sizeof(mmap);
-		memcpy(p, psmap, sizeof(psmap));
-		p += sizeof(psmap);
-		ContextPSChunks(&p, true); // (checked above to fit)
-	}
-	else
-	{
-#endif
-		lfs_file_t lfs_file;
-		struct lfs_info lfsinfo = {0};
-		FSerror = lfs_stat(&lfs, "/.vars", &lfsinfo);
-		if (lfsinfo.type == LFS_TYPE_REG)
+		struct lfs_info info = {0};
+		lfs_stat(&lfs, "/.vars", &info);
+		if (info.type == LFS_TYPE_REG)
 			lfs_remove(&lfs, "/.vars");
-		int sizeneeded = sizeof(g_StrTmpIndex) + sizeof(g_TempMemoryIsChanged) + sizeof(g_StrTmp_main) + sizeof(g_StrTmpLocalIndex_main) +
-						 sizeof(g_LocalIndex) + sizeof(g_OptionBase) + sizeof(g_DimUsed) + sizeof(g_varcnt) + sizeof(g_Globalvarcnt) + sizeof(g_Localvarcnt) +
-						 sizeof(g_hashlistpointer) + sizeof(g_forindex) + sizeof(g_doindex) + sizeof(struct s_forstack) * MAXFORLOOPS + sizeof(struct s_dostack) * MAXDOLOOPS +
-						 sizeof(g_slotrec) + sizeof(g_varmem) + sizeof(g_hashlist_main) + heap_memory_size + 256 + sizeof(mmap);
-		if (sizeneeded >= Option.FlashSize - FlashStoreStart - lfs_fs_size(&lfs) * 4096)
-			error("Not enough free space on A: drive: % needed", sizeneeded);
-		lfs_file_open(&lfs, &lfs_file, ".vars", LFS_O_RDWR | LFS_O_CREAT);
-		;
-		//		int dt=get_fattime();
-		ClearTempMemory();
-		//		lfs_setattr(&lfs, ".vars", 'A', &dt,   4);
-		lfs_file_write(&lfs, &lfs_file, &g_StrTmpIndex, sizeof(g_StrTmpIndex));
-		lfs_file_write(&lfs, &lfs_file, &g_TempMemoryIsChanged, sizeof(g_TempMemoryIsChanged));
-		lfs_file_write(&lfs, &lfs_file, (void *)g_StrTmp, sizeof(g_StrTmp_main));
-		lfs_file_write(&lfs, &lfs_file, (void *)g_StrTmpLocalIndex, sizeof(g_StrTmpLocalIndex_main));
-		lfs_file_write(&lfs, &lfs_file, &g_LocalIndex, sizeof(g_LocalIndex));
-		lfs_file_write(&lfs, &lfs_file, &g_OptionBase, sizeof(g_OptionBase));
-		lfs_file_write(&lfs, &lfs_file, &g_DimUsed, sizeof(g_DimUsed));
-		lfs_file_write(&lfs, &lfs_file, &g_varcnt, sizeof(g_varcnt));
-		lfs_file_write(&lfs, &lfs_file, &g_Globalvarcnt, sizeof(g_Globalvarcnt));
-		lfs_file_write(&lfs, &lfs_file, &g_Localvarcnt, sizeof(g_Localvarcnt));
-		lfs_file_write(&lfs, &lfs_file, &g_hashlistpointer, sizeof(g_hashlistpointer));
-		lfs_file_write(&lfs, &lfs_file, &g_forindex, sizeof(g_forindex));
-		lfs_file_write(&lfs, &lfs_file, &g_doindex, sizeof(g_doindex));
-		lfs_file_write(&lfs, &lfs_file, g_forstack, sizeof(struct s_forstack) * MAXFORLOOPS);
-		lfs_file_write(&lfs, &lfs_file, g_dostack, sizeof(struct s_dostack) * MAXDOLOOPS);
-		lfs_file_write(&lfs, &lfs_file, g_slotrec, sizeof(g_slotrec));
-		lfs_file_write(&lfs, &lfs_file, &g_varmem, sizeof(g_varmem));
-		lfs_file_write(&lfs, &lfs_file, g_hashlist, sizeof(g_hashlist_main));
-		lfs_file_write(&lfs, &lfs_file, MMHeap, heap_memory_size + 256);
-		lfs_file_write(&lfs, &lfs_file, mmap, sizeof(mmap));
-		lfs_file_close(&lfs, &lfs_file);
-#if defined(rp2350)
+		if ((int)CTX_FILE_BYTES >= Option.FlashSize - FlashStoreStart - lfs_fs_size(&lfs) * 4096)
+			error("Not enough free space on A: drive: % needed", (int)CTX_FILE_BYTES);
+		cfg.buffer = malloc(256);
+		if (cfg.buffer == NULL || lfs_file_opencfg(&lfs, &file, "/.vars", LFS_O_RDWR | LFS_O_CREAT, &cfg) < 0)
+		{
+			free(cfg.buffer);
+			error("Cannot save the context");
+		}
+		CtxFile = &file;
 	}
-#endif
-	SymBindInit(); // (the program carries on: SAVE CONTEXT)
-	NameIndexRebuild();
-}
-void RestoreContext(bool keep)
-{
 	CloseAudio(1);
+	ClearTempMemory();
+	CtxProgram = ProgramStamp;
+	CtxCleared = false;
+#ifndef PICOMITEMIN
+	CtxFont = LoadedFont;
+#endif
+	for (int i = 0; i < sizeof(CtxItem) / sizeof(CtxItem[0]); i++)
+		good &= CtxWrite(&at, CtxItem[i].p, CtxItem[i].n);
+	good &= CtxWrite(&at, MMHeap, heap_memory_size);
+	memcpy(own, mmap, sizeof(mmap));
+	CtxWalk(own, NULL, (uint32_t)MMHeap, heap_memory_size / PAGESIZE, CTX_OWN);
+	good &= CtxWrite(&at, own, sizeof(own));
 #if defined(rp2350)
 	if (PSRAMsize)
 	{
 		uint8_t *p = (uint8_t *)PSRAMbase + PSRAMsize;
-		memcpy(&g_StrTmpIndex, p, sizeof(g_StrTmpIndex));
-		p += sizeof(g_StrTmpIndex);
-		memcpy(&g_TempMemoryIsChanged, p, sizeof(g_TempMemoryIsChanged));
-		p += sizeof(g_TempMemoryIsChanged);
-		memcpy((void *)g_StrTmp, p, sizeof(g_StrTmp_main));
-		p += sizeof(g_StrTmp_main);
-		memcpy((void *)g_StrTmpLocalIndex, p, sizeof(g_StrTmpLocalIndex_main));
-		p += sizeof(g_StrTmpLocalIndex_main);
-		memcpy(&g_LocalIndex, p, sizeof(g_LocalIndex));
-		p += sizeof(g_LocalIndex);
-		memcpy(&g_OptionBase, p, sizeof(g_OptionBase));
-		p += sizeof(g_OptionBase);
-		memcpy(&g_DimUsed, p, sizeof(g_DimUsed));
-		p += sizeof(g_DimUsed);
-		memcpy(&g_varcnt, p, sizeof(g_varcnt));
-		p += sizeof(g_varcnt);
-		memcpy(&g_Globalvarcnt, p, sizeof(g_Globalvarcnt));
-		p += sizeof(g_Globalvarcnt);
-		memcpy(&g_Localvarcnt, p, sizeof(g_Localvarcnt));
-		p += sizeof(g_Localvarcnt);
-		memcpy(&g_hashlistpointer, p, sizeof(g_hashlistpointer));
-		p += sizeof(g_hashlistpointer);
-		memcpy(&g_forindex, p, sizeof(g_forindex));
-		p += sizeof(g_forindex);
-		memcpy(&g_doindex, p, sizeof(g_doindex));
-		p += sizeof(g_doindex);
-		memcpy(g_forstack, p, sizeof(struct s_forstack) * MAXFORLOOPS);
-		p += sizeof(struct s_forstack) * MAXFORLOOPS;
-		memcpy(g_dostack, p, sizeof(struct s_dostack) * MAXDOLOOPS);
-		p += sizeof(struct s_dostack) * MAXDOLOOPS;
-		memcpy(g_slotrec, p, sizeof(g_slotrec));
-		p += sizeof(g_slotrec);
-		memcpy(&g_varmem, p, sizeof(g_varmem));
-		p += sizeof(g_varmem);
-		memcpy(g_hashlist, p, sizeof(g_hashlist_main));
-		p += sizeof(g_hashlist_main);
-		memcpy(MMHeap, p, heap_memory_size + 256);
-		p += heap_memory_size + 256;
-		memcpy(mmap, p, sizeof(mmap));
-		p += sizeof(mmap);
-		memcpy(psmap, p, sizeof(psmap));
-		p += sizeof(psmap);
-		ContextPSChunks(&p, false); // (the chunks g_varmem, now put back, has in PSRAM)
-		HeapHintsReset(); /* the page map was replaced wholesale */
-		/* the heap was rolled back: the stepper's retired-list links are stale */
-		extern void StepperForgetRetired(void);
-		StepperForgetRetired();
+		CtxWrite(&at, psmap, sizeof(psmap));
+		CtxWalk(p + CTX_PSMAP, NULL, PSRAMbase, PSRAMsize / PAGESIZE, CTX_OWN);
+		ContextPSChunks(p + at, true); // (checked above to fit)
+		*(uint32_t *)(p + CONTEXT_BYTES - 4) = mark;
+		return;
 	}
+#endif
+	good &= CtxWrite(&at, &mark, 4);
+	good &= lfs_file_close(&lfs, &file) >= 0;
+	CtxFile = NULL;
+	free(cfg.buffer);
+	if (!good)
+	{
+		lfs_remove(&lfs, "/.vars"); // (part of a context cannot be put back)
+		error("Cannot save the context"); // (so SAVE CONTEXT CLEAR deletes nothing)
+	}
+}
+// CLEAR in a program, and SAVE CONTEXT CLEAR: the variables go, and the calls and the loops go on (LOAD CONTEXT gives the
+// loops their variables back: they went too, and a LOAD CONTEXT in the loop found that its NEXT had none)
+void MIPS16 ClearVarsOnly(bool all)
+{
+	const int level = g_LocalIndex, fors = g_forindex, dos = g_doindex;
+	ClearVars(0, all);
+	if (CurrentLinePtr == NULL)
+		return;
+	g_LocalIndex = level, g_forindex = fors, g_doindex = dos;
+	for (int i = 0; i < fors; i++)
+		g_forstack[i].var = NULL;
+	for (int i = 0; i < dos; i++)
+		g_dostack[i].fast_state = DOFAST_UNTRIED;
+}
+void MIPS16 SaveContextClear(void)
+{
+	SaveContext();
+	CtxCleared = true;
+	ClearVarsOnly(false);
+}
+// The block at *at, if it is where a variable has to go, is moved to where nothing is, now or in the copy (whose map is was);
+// false: there is no such place. Only for those that a program has no way to close, and that nothing but *at points to
+static bool MIPS16 CtxMove(void **at, const uint8_t *was)
+{
+	const struct
+	{
+		uint8_t *map;
+		const uint8_t *was;
+		uint32_t base, pages;
+	} heap[] = {
+		{(uint8_t *)mmap, was, (uint32_t)MMHeap, heap_memory_size / PAGESIZE},
+#if defined(rp2350)
+		{(uint8_t *)psmap, (uint8_t *)PSRAMbase + PSRAMsize + CTX_PSMAP, PSRAMbase, PSRAMsize / PAGESIZE},
+#endif
+	};
+	uint32_t p, k, n;
+	void *to;
+	if (*at == NULL || (n = MemSize(*at) / PAGESIZE) == 0)
+		return true;
+	for (int h = 0; h < sizeof(heap) / sizeof(heap[0]); h++)
+	{
+		p = ((uint32_t)*at - heap[h].base) / PAGESIZE;
+		if (p >= heap[h].pages)
+			continue;
+		for (k = 0; k < n && !CTXPAGE(heap[h].was, p + k); k++)
+			;
+		if (k == n)
+			return true;
+	}
+	for (int h = 0; h < sizeof(heap) / sizeof(heap[0]); h++)
+	{
+		for (k = 0, p = heap[h].pages; k < n && p-- > 0;)
+			k = CTXPAGE(heap[h].map, p) || CTXPAGE(heap[h].was, p) ? 0 : k + 1;
+		if (k < n)
+			continue;
+		to = (void *)(heap[h].base + p * PAGESIZE);
+		for (; k > 0; k--, p++)
+			heap[h].map[p >> 2] |= (k == 1 ? PUSED | PLAST : PUSED) << (p & 3) * PAGEBITS;
+		memcpy(to, *at, n * PAGESIZE);
+		FreeMemory(*at);
+		HeapHintsReset();
+		*at = to;
+		return true;
+	}
+	return false;
+}
+static bool MIPS16 CtxMakeRoom(const uint8_t *was)
+{
+	bool good;
+	extern struct bbcstate *bbc;
+	good = CtxMove((void **)&g_myrand, was);	   // MATH(RAND)
+	good &= CtxMove((void **)&ds18b20Timers, was); // TEMPR START
+	good &= CtxMove((void **)&bbc, was);		   // PLAY BBC's envelopes (the sound has stopped)
+#ifdef HAS_TURTLE
+	extern void **TurtleBlock(int i);
+	good &= CtxMove(TurtleBlock(0), was);
+	if (TurtleBlock(1) != NULL)
+		good &= CtxMove(TurtleBlock(1), was);
+#endif
+#if defined(PICOMITEVGA) || defined(GUICONTROLS)
+	extern uint8_t *cursor_save_buf;
+	good &= CtxMove((void **)&cursor_save_buf, was);
+#endif
+#ifdef PICOMITEWEB
+	for (int i = 0; TCPstate != NULL && i < MaxPcb; i++)
+		good &= CtxMove((void **)&TCPstate->buffer_recv[i], was); // a request that came
+#endif
+	return good;
+}
+// what LOAD CONTEXT must not do now, or NULL
+static const char *MIPS16 CtxRefused(uint8_t *was)
+{
+	const char *by;
+	if (AnyKept())
+		for (int i = 0; i < MAXVARS; i++)
+			if ((by = KeptIn(i)) != NULL && !CtxSame(i))
+				return by;
+	if (!CtxWalk((uint8_t *)mmap, was, (uint32_t)MMHeap, heap_memory_size / PAGESIZE, CTX_CHECK))
+		return "";
+#if defined(rp2350)
+	if (PSRAMsize && !CtxWalk((uint8_t *)psmap, (uint8_t *)PSRAMbase + PSRAMsize + CTX_PSMAP, PSRAMbase, PSRAMsize / PAGESIZE, CTX_CHECK))
+		return "";
+#endif
+	return NULL;
+}
+void MIPS16 RestoreContext(int mode)
+{
+	uint8_t was[sizeof(mmap)]; // the heap's map in the copy
+	uint32_t at = 0, mark = 0, p, q;
+	const bool load = mode == CONTEXT_LOAD || mode == CONTEXT_KEEP;
+	const int level = g_LocalIndex, fors = g_forindex, dos = g_doindex;
+	int calls = 0; // how many of the calls that are open now were open at the SAVE
+	uint32_t var[MAXFORLOOPS + 1];
+	const char *by = NULL;
+	bool room = true;
+	lfs_file_t file;
+	struct lfs_file_config cfg = {0};
+	CloseAudio(1);
+	CtxFile = NULL;
+#if defined(rp2350)
+	if (PSRAMsize)
+		CtxRead(CONTEXT_BYTES - 4, &mark, 4);
+	else
+#endif
+	{
+		struct lfs_info info = {0};
+		lfs_stat(&lfs, "/.vars", &info);
+		if (info.type == LFS_TYPE_REG && info.size == CTX_FILE_BYTES && (cfg.buffer = malloc(256)) != NULL &&
+			lfs_file_opencfg(&lfs, &file, "/.vars", LFS_O_RDONLY, &cfg) >= 0)
+		{
+			CtxFile = &file;
+			CtxRead(CTX_PSMAP, &mark, 4);
+		}
+	}
+	if (mark != CtxMark())
+		by = " "; // (none, or another firmware's, whose memory is laid out in another way)
 	else
 	{
-#endif
-		lfs_file_t lfs_file;
-		struct lfs_info lfsinfo = {0};
-		FSerror = lfs_stat(&lfs, "/.vars", &lfsinfo);
-		if (lfsinfo.type != LFS_TYPE_REG)
-			error("Internal error");
-		lfs_file_open(&lfs, &lfs_file, "/.vars", LFS_O_RDONLY);
-		lfs_file_read(&lfs, &lfs_file, &g_StrTmpIndex, sizeof(g_StrTmpIndex));
-		lfs_file_read(&lfs, &lfs_file, &g_TempMemoryIsChanged, sizeof(g_TempMemoryIsChanged));
-		lfs_file_read(&lfs, &lfs_file, (void *)g_StrTmp, sizeof(g_StrTmp_main));
-		lfs_file_read(&lfs, &lfs_file, (void *)g_StrTmpLocalIndex, sizeof(g_StrTmpLocalIndex_main));
-		lfs_file_read(&lfs, &lfs_file, &g_LocalIndex, sizeof(g_LocalIndex));
-		lfs_file_read(&lfs, &lfs_file, &g_OptionBase, sizeof(g_OptionBase));
-		lfs_file_read(&lfs, &lfs_file, &g_DimUsed, sizeof(g_DimUsed));
-		lfs_file_read(&lfs, &lfs_file, &g_varcnt, sizeof(g_varcnt));
-		lfs_file_read(&lfs, &lfs_file, &g_Globalvarcnt, sizeof(g_Globalvarcnt));
-		lfs_file_read(&lfs, &lfs_file, &g_Localvarcnt, sizeof(g_Globalvarcnt));
-		lfs_file_read(&lfs, &lfs_file, &g_hashlistpointer, sizeof(g_hashlistpointer));
-		lfs_file_read(&lfs, &lfs_file, &g_forindex, sizeof(g_forindex));
-		lfs_file_read(&lfs, &lfs_file, &g_doindex, sizeof(g_doindex));
-		lfs_file_read(&lfs, &lfs_file, g_forstack, sizeof(struct s_forstack) * MAXFORLOOPS);
-		lfs_file_read(&lfs, &lfs_file, g_dostack, sizeof(struct s_dostack) * MAXDOLOOPS);
-		lfs_file_read(&lfs, &lfs_file, g_slotrec, sizeof(g_slotrec));
-		lfs_file_read(&lfs, &lfs_file, &g_varmem, sizeof(g_varmem));
-		lfs_file_read(&lfs, &lfs_file, g_hashlist, sizeof(g_hashlist_main));
-		lfs_file_read(&lfs, &lfs_file, MMHeap, heap_memory_size + 256);
-		lfs_file_read(&lfs, &lfs_file, mmap, sizeof(mmap));
-		HeapHintsReset(); /* the page map was replaced wholesale */
-#if defined(rp2350)
+		CtxRead(CTX_MAP, was, sizeof(was));
+		SymBindFree(); // (it and the index of names are made again below)
+		if (load)
+			room = CtxMakeRoom(was); // (before the index goes: what is moved must not have its place)
+		NameIndexFree();
+		if (load && (by = CtxRefused(was)) != NULL)
 		{
-			extern void StepperForgetRetired(void);
-			StepperForgetRetired(); /* the heap was rolled back */
+			SymBindInit();
+			NameIndexRebuild();
+		}
+	}
+	if (by == NULL)
+	{
+		for (int i = 0; load && i < fors; i++)
+			var[i] = CtxVar(g_forstack[i].var);
+#if defined(rp2350) && !defined(PICOMITEMIN)
+		unsigned char *font = LoadedFont;
+#endif
+		// the program's own blocks go, and what else there is stays
+		ClearVars(0, true);
+		HeapReleaseForBuffer();
+#ifdef STRUCTENABLED
+		StructTableFree();
+#endif
+		CtxWalk((uint8_t *)mmap, was, (uint32_t)MMHeap, heap_memory_size / PAGESIZE, CTX_LOSE); // (none, in LOAD CONTEXT)
+		for (int i = 0; i < sizeof(CtxItem) / sizeof(CtxItem[0]); at += CtxItem[i++].n)
+			if (mode == CONTEXT_BACK || i >= CTXPLACES)
+				CtxRead(at, CtxItem[i].p, CtxItem[i].n);
+#ifdef USE_THREADS
+		LocalLimit = maxlocalvars; // (another program's OPTION LOCAL VARIABLES came with its variables)
+#endif
+		for (p = 0; p < heap_memory_size / PAGESIZE; p = q)
+		{
+			for (q = p; q < heap_memory_size / PAGESIZE && CTXPAGE(was, q); q++)
+				;
+			if (q > p)
+				CtxRead(CTX_HEAP + p * PAGESIZE, MMHeap + p * PAGESIZE, (q - p) * PAGESIZE);
+			else
+				q++;
+		}
+		for (p = 0; p < sizeof(mmap); p++)
+			((uint8_t *)mmap)[p] |= was[p];
+#if defined(rp2350)
+		if (PSRAMsize)
+		{
+			uint8_t *c = (uint8_t *)PSRAMbase + PSRAMsize;
+			CtxWalk((uint8_t *)psmap, c + CTX_PSMAP, PSRAMbase, PSRAMsize / PAGESIZE, CTX_LOSE);
+			for (p = 0; p < PSRAMsize / PAGESIZE / 4; p++)
+				((uint8_t *)psmap)[p] |= c[CTX_PSMAP + p];
+			ContextPSChunks(c + CTX_PSMAP + sizeof(psmap), false); // (the chunks g_varmem, now put back, has in PSRAM)
+			if (!load)
+				memset(c + CONTEXT_BYTES - 4, 0, 4); // (SAVE CONTEXT's, if there was one, has gone)
 		}
 #endif
-		lfs_file_close(&lfs, &lfs_file);
-		if (!keep)
-			lfs_remove(&lfs, "/.vars");
+		HeapHintsReset(); // the page maps have changed
+		LocalTopRestore(); /* the local stack's height, from the restored list (P6 F2) */
+		if (load)
+		{
+			unsigned char *back;
+			CtxRead(CtxAt(&g_LocalIndex), &p, 4);
+			for (; calls < level && calls < p; calls++)
+			{
+				CtxRead(CtxAt(gosubstack_main) + calls * 4, &back, 4);
+				if (calls < gosubindex && back != gosubstack[calls])
+					break;
+			}
+		}
+		if (mode != CONTEXT_BACK)
+			ClearVars(calls + 1, true); // the locals of calls that are over (SAVE CONTEXT, or CHAIN, was in a SUB)
+		if (load)
+		{
+			/* The calls and the loops go on. So does a FOR's variable, if it is there again; if not, its NEXT is an
+			   error, and EXIT FOR leaves it */
+			g_LocalIndex = level, g_forindex = fors, g_doindex = dos;
+			CtxRead(CtxAt(&g_forindex), &p, 4);
+			for (int i = 0; i < fors; i++)
+			{
+				struct s_forstack *f = &g_forstack[i], old;
+				if (f->var != NULL)
+				{
+					if (var[i] == 0 || CtxVar(f->var) != var[i])
+						f->var = NULL;
+				}
+				else if (i < p)
+				{ // (it went with SAVE CONTEXT CLEAR)
+					CtxRead(CtxAt(g_forstack_main) + i * sizeof(old), &old, sizeof(old));
+					if (old.forptr == f->forptr && old.level == f->level && CtxVar(old.var))
+						f->var = old.var;
+				}
+			}
+			for (int i = 0; i < dos; i++)
+				g_dostack[i].fast_state = DOFAST_UNTRIED; // (its variable is looked for again)
+		}
+		CtxCleared = false;
+#ifndef PICOMITEMIN
+		if (CtxFont != NULL)
+		{ // LOAD FONT's font as it was; one loaded since has gone
 #if defined(rp2350)
-	}
+			if (CtxFont < MMHeap && CtxFont != font)
+				FreeMemory(CtxFont); // it was in the PSRAM, whose contents are not saved, and another has gone there since
+			else
 #endif
-	LocalTopRestore(); /* the local stack's height, from the restored list (P6 F2) */
-	/* The heap is the saved one now, so any bindings made since SaveContext
-	   (CHAIN prepared the new program in a fresh heap) point into memory that
-	   belongs to something else: drop them without freeing and start again
-	   in the restored heap, for whichever program is now current. */
-	SymBindForget();
-	SymBindInit();
-	NameIndexRebuild(); // (so is the index of names)
+				LoadedFontSet(CtxFont);
+		}
+#endif
+	}
+	if (CtxFile != NULL)
+		lfs_file_close(&lfs, &file);
+	CtxFile = NULL;
+	free(cfg.buffer);
+	if (by != NULL)
+	{
+		if (*by == 0)
+			error(room ? "Close what was opened after SAVE CONTEXT first" : "Not enough memory");
+		if (*by == ' ')
+			error("There is no saved context");
+		error("A variable is in use by $", by);
+	}
+#if defined(rp2350)
+	if (!PSRAMsize)
+#endif
+		if (mode != CONTEXT_KEEP)
+			lfs_remove(&lfs, "/.vars");
+	if (CtxProgram == ProgramStamp)
+	{
+		SymBindInit();
+		NameIndexRebuild();
+		return;
+	}
+	/* The context is another program's (CHAIN), or was saved by another RUN: the tables of its TYPEs and of its IFs came
+	   back with it, and this program needs its own */
+	IfTableFree();
+#ifdef STRUCTENABLED
+	StructTableFree();
+#endif
+	if (load)
+	{
+		unsigned char *line = CurrentLinePtr; // (the program goes on in this line)
+#ifdef rp2350
+		int live = RBLive; // (the program itself is as it was)
+		PrepareProgram(false);
+		RBLive = live;
+#else
+		PrepareProgram(false);
+#endif
+		CurrentLinePtr = line;
+	}
+}
+/* EDIT FILE has the heap for its buffer while the program's variables are aside, and ContextBack puts them back: at its end,
+   or after an error in it. */
+bool ContextOut = false;
+static uint32_t CtxOpen; // the files that were open
+void MIPS16 ContextTake(void)
+{
+	const char *by;
+	CloseAudio(1);
+	UserInterruptsOff();
+#if defined(PICOMITEVGA) || defined(GUICONTROLS)
+	CursorBufferFree(); // (it is made again when the cursor is next drawn: in the editor too, where the variables were)
+#endif
+	if ((by = AnyKept()) != NULL && *by != 'G') // (a GUI LISTBOX only reads its array, and not in the editor)
+		error("A variable is in use by $", by);
+	SaveContext();
+	CtxOpen = 0;
+	for (int i = 1; i <= MAXOPENFILES; i++)
+		if (FileTable[i].com)
+			CtxOpen |= 1 << i;
+	ContextOut = true;
+	ClearVars(0, false);
+	/* ClearVars only releases user-variable allocations.  When a sizeable program is in ProgMemory (e.g. ~50KB)
+	   PrepareProgram has also allocated the structure type definitions and, on OPTION PROFILING ON, the perf counter
+	   arrays - top-down GetMemory pages that ClearVars does not touch.  On the RP2040 VGA build the heap is only 100KB
+	   and EDIT_BUFFER_SIZE is ~96KB (bottom-up, contiguous), so any top-down occupancy is fatal.  (The IF table goes in
+	   HeapReleaseForBuffer.) */
+#ifdef STRUCTENABLED
+	StructTableFree();
+#endif
+	ProfilingFree();
+}
+void MIPS16 ContextBack(void)
+{
+	int e = FSerror;
+	if (!ContextOut)
+		return;
+	ContextOut = false;
+	for (int i = 1; i <= MAXOPENFILES; i++)
+		if (FileTable[i].com && !(CtxOpen & 1 << i))
+			ForceFileClose(i); // (the editor's: an error came while it had one)
+#if defined(PICOMITEVGA) || defined(GUICONTROLS)
+	CursorBufferFree();
+#endif
+	RestoreContext(CONTEXT_BACK);
+	FSerror = e;
 }
 extern void chdir(char *p);
 void MIPS16 do_chain(unsigned char *cmdline)
@@ -4416,10 +4822,8 @@ void MIPS16 do_chain(unsigned char *cmdline)
 	int font = gui_font, fcolour = gui_fcolour, bcolour = gui_bcolour;
 #endif
 	do_end(false);
-	/* The program's threads end here, before the snapshot. They ended in FileLoadProgram's ClearRuntime, after the
-	   heap had been emptied, and RestoreContext then put their stacks and records back with nothing pointing at
-	   them: the chained program lost all of it (two threads of the defaults, 27.9 KB on a PC3). None can carry on in
-	   any case: their program is the one being replaced (CHAIN is the main program's only) */
+	/* The program's threads end here, before the heap is emptied with their stacks and records in it: their program is
+	   the one being replaced (CHAIN is the main program's only) */
 	THREADS_END();
 	SaveContext();
 	ClearVars(0, false);
@@ -4430,31 +4834,17 @@ void MIPS16 do_chain(unsigned char *cmdline)
 	if (PrepareProgram(true))
 	{
 		// Error in program - print message and don't run
-		RestoreContext(false);
-		IfTableForget(); /* both were built from the heap just rolled back: see below */
-#ifdef STRUCTENABLED
-		StructTableForget();
-#endif
+		RestoreContext(CONTEXT_CHAIN);
 		PrintPreprogramError();
 		return;
 	}
-	RestoreContext(false);
-	/* PrepareProgram above built the TYPE definitions and the IF jump table
-	   from the heap SaveContext had emptied, and RestoreContext has just copied
-	   the old heap back over them: both tables now point into the old program's
-	   variables, and the IF table's next free would hand back pages that are
-	   live.  Forget them (the memory is not theirs to free) and prepare the
-	   program again, from the restored heap; this pass cannot fail, the first
-	   having checked the program.  RestoreContext's own name index and symbol
-	   bindings are valid and are freed first, as PrepareProgram makes them anew.
+	RestoreContext(CONTEXT_CHAIN);
+	/* What PrepareProgram made above (the TYPE definitions, the IF jump table...)
+	   went when the variables came back, as it was where they are.  So the
+	   program is prepared again, in the memory they leave; this pass cannot fail,
+	   the first having checked the program.
 	   A kept variable of a structure type carries the type's number, so the
 	   chained program must declare the TYPEs in the same order (the manual). */
-	IfTableForget();
-#ifdef STRUCTENABLED
-	StructTableForget();
-#endif
-	SymBindFree();
-	NameIndexFree();
 	PrepareProgram(true);
 #ifdef PICOMITEVGA
 	/* Now the next program's fonts are in the table: a font that went with the
@@ -4598,6 +4988,8 @@ void cmd_select(void)
 				{ // is there is a TO keyword?
 					p++;
 					t = type;
+					if (type & T_STR)
+						st = StringKept(st, p, E_END);				// (a FUNCTION in it can change st's variable)
 					p = evaluate(p, &ftt, &i64tt, &stt, &t, false); // evaluate the right hand side of the TO expression
 					if (((type & T_NBR) && f >= ft && f <= ftt) || ((type & T_INT) && i64 >= i64t && i64 <= i64tt) || (((type & T_STR) && Mstrcmp(s, st) >= 0) && (Mstrcmp(s, stt) <= 0)))
 					{
@@ -4697,7 +5089,7 @@ void cmd_case(void)
 	}
 }
 
-void cmd_input(void)
+void MIPS16 cmd_input(void)
 {
 	unsigned char s[STRINGSIZE];
 	unsigned char *p, *sp, *tp;
@@ -4733,17 +5125,10 @@ void cmd_input(void)
 	if (argc - i < 1)
 		SyntaxError();
 	;								 // no variable to input to
-	*inpbuf = 0;					 // start with an empty buffer
-#ifdef USE_THREADS
-	{ // (a line of its own while it waits: another thread's EVAL or EXECUTE writes inpbuf meanwhile, Thread.c)
-		unsigned char *line = GetTempStrMemory();
-		MMgetline(fnbr, (char *)line);
-		memcpy(inpbuf, line, STRINGSIZE);
-	}
-#else
-	MMgetline(fnbr, (char *)inpbuf); // get the line
-#endif
-	p = inpbuf;
+	// a line of its own, not inpbuf: another thread's EVAL or EXECUTE writes that while this one waits (Thread.c), and so
+	// does the PRINT of a number in a FUNCTION called for a variable's index
+	p = GetTempStrMemory();
+	MMgetline(fnbr, (char *)p);
 
 	// step through the variables listed for the input statement
 	// and find the next item on the line and assign it to the variable
@@ -4995,6 +5380,69 @@ unsigned char *ForFindNext(unsigned char *p, unsigned char *vname, int vlen, uns
 	}
 }
 
+// where the loop and the NEXT of a FOR's entry are while its values are worked out: nowhere. If they end in an error that
+// ON ERROR SKIP steps over, the entry is left so (it kept the last loop's that had its place, whose NEXT then ran it too)
+static const unsigned char ForNowhere[4];
+unsigned char *const ForHalf = (unsigned char *)ForNowhere;
+
+// the FOR of the variable at var, whose loop starts at forptr, is run: its entry on the stack, before its values. What the
+// stack has of that variable or of this FOR goes first, as the program can have jumped out of the loop without its NEXT,
+// which would find that too, and it would fill the stack: the variable can be another by now (it was erased: ForsEnd,
+// MMBasic.c; or FOR a(k)). So does one whose values failed, and, if the stack is full, any whose variable was erased
+void __attribute__((noinline)) ForPush(void *var, int vartype, const unsigned char *forptr)
+{
+	struct s_forstack *f;
+	int i, k;
+	for (i = k = 0; i < g_forindex; i++)
+	{
+		f = &g_forstack[i];
+		if (f->level == g_LocalIndex && (f->var == var || f->forptr == forptr || f->forptr == ForHalf || (f->var == NULL && g_forindex == ForLimit)))
+			continue;
+		if (i != k)
+			g_forstack[k] = *f;
+		k++;
+	}
+	g_forindex = k;
+	if (g_forindex == ForLimit)
+		error("Too many nested FOR loops");
+	f = &g_forstack[g_forindex++]; // (counted now in case functions use for loops)
+	f->var = var;
+	f->vartype = vartype;	 // the type of the variable
+	f->level = g_LocalIndex; // and its level in terms of sub/funs
+	f->forptr = f->nextptr = ForHalf;
+}
+
+// does the NEXT whose token is at p name more than one loop
+static int NextOfMany(const unsigned char *p)
+{
+	int depth = 0;
+	for (p += sizeof(CommandToken); *p; p++)
+	{
+		if (*p == ',' && depth == 0)
+			return 1;
+		if (*p == ')')
+			depth--;
+		if (*p == '(' || (tokentype(*p) & T_FUN))
+			depth++;
+	}
+	return 0;
+}
+
+// the FOR whose entry is next above the stack's top has its values and its NEXT: a loop whose variable was erased, and
+// that has the same NEXT, is over, if that NEXT closes one loop only (FOR i ... ERASE i: DIM i: FOR i ... NEXT i, or the
+// NEXT would find it when this one has ended)
+void __attribute__((noinline)) ForSettle(void)
+{
+	int i;
+	for (i = 0; i < g_forindex; i++)
+		if (g_forstack[i].var == NULL && g_forstack[i].level == g_LocalIndex && g_forstack[i].nextptr == g_forstack[g_forindex].nextptr && !NextOfMany(g_forstack[i].nextptr))
+		{
+			memmove(&g_forstack[i], &g_forstack[i + 1], (g_forindex - i) * sizeof(g_forstack[0]));
+			g_forindex--;
+			i--;
+		}
+}
+
 // FOR command
 #if LOWRAM
 void cmd_for(void)
@@ -5004,7 +5452,7 @@ void __not_in_flash_func(cmd_for)(void)
 {
 #endif
 
-	int i, vlen, test;
+	int vlen, test;
 	unsigned char ss[4]; // this will be used to split up the argument line
 	unsigned char *p;
 	void *vptr;
@@ -5034,6 +5482,9 @@ void __not_in_flash_func(cmd_for)(void)
 		while (*vname && vname[strlen((char *)vname) - 1] == ' ')
 			vname[strlen((char *)vname) - 1] = 0;
 		vlen = strlen((char *)vname);
+		for (test = 0; test < g_forindex; test++) // (left without its NEXT, and now its variable can be the error: ForPush)
+			if (g_forstack[test].forptr == nextstmt + 1 && g_forstack[test].level == g_LocalIndex)
+				g_forstack[test].forptr = g_forstack[test].nextptr = ForHalf;
 		vptr = findvar(argv[0], V_FIND); // create the variable
 		if (VREC(g_VarIndex)->type & T_CONST)
 			StandardError(22);
@@ -5045,36 +5496,7 @@ void __not_in_flash_func(cmd_for)(void)
 		if (vtype & T_STR)
 			StandardError(6); // sanity check
 
-		// check if the FOR variable is already in the stack and remove it if it is
-		// this is necessary as the program can jump out of the loop without hitting
-		// the NEXT statement and this will eventually result in a stack overflow
-		for (i = 0; i < g_forindex; i++)
-		{
-			if (g_forstack[i].var == vptr && g_forstack[i].level == g_LocalIndex)
-			{
-				while (i < g_forindex - 1)
-				{
-					g_forstack[i].forptr = g_forstack[i + 1].forptr;
-					g_forstack[i].nextptr = g_forstack[i + 1].nextptr;
-					g_forstack[i].var = g_forstack[i + 1].var;
-					g_forstack[i].vartype = g_forstack[i + 1].vartype;
-					g_forstack[i].level = g_forstack[i + 1].level;
-					g_forstack[i].tovalue.i = g_forstack[i + 1].tovalue.i;
-					g_forstack[i].stepvalue.i = g_forstack[i + 1].stepvalue.i;
-					i++;
-				}
-				g_forindex--;
-				break;
-			}
-		}
-
-		if (g_forindex == ForLimit)
-			error("Too many nested FOR loops");
-
-		g_forstack[g_forindex].var = vptr;			 // save the variable index
-		g_forstack[g_forindex].vartype = vtype;		 // save the type of the variable
-		g_forstack[g_forindex].level = g_LocalIndex; // save the level of the variable in terms of sub/funs
-		g_forindex++;								 // incase functions use for loops
+		ForPush(vptr, vtype, nextstmt + 1); // save the variable, its type and its level
 		if (vtype & T_NBR)
 		{
 			*(MMFLOAT *)vptr = getnumber(argv[2]);					   // get the starting value for a float and save
@@ -5100,6 +5522,7 @@ void __not_in_flash_func(cmd_for)(void)
 		// now find the matching NEXT command
 		p = ForFindNext(nextstmt, vname, vlen, (unsigned char *)"No matching NEXT");
 		g_forstack[g_forindex].nextptr = p; // pointer to the start of the NEXT command
+		ForSettle();
 
 		// test the loop value at the start
 		if (g_forstack[g_forindex].vartype & T_INT)
@@ -5152,6 +5575,8 @@ void MIPS16 __not_in_flash_func(cmd_next)(void)
 	error("Cannot find a matching FOR");
 
 breakout:
+	if (g_forstack[i].var == NULL)
+		error("Cannot find a matching FOR"); // (its variable was erased: ForsEnd, MMBasic.c)
 	// apply the STEP value to the variable and test against the TO value
 	if (g_forstack[i].vartype & T_INT)
 	{
@@ -5620,17 +6045,15 @@ void MIPS16 __not_in_flash_func(cmd_loop)(void)
 
 void cmd_exitfor(void)
 {
-	if (g_forindex == 0)
-		error("No FOR loop is in effect");
-	nextstmt = g_forstack[--g_forindex].nextptr;
+	nextstmt = ForTop()->nextptr;
+	g_forindex--;
 	checkend(cmdline);
 	skipelement(nextstmt);
 }
 
 void cmd_exit(void)
 {
-	if (g_doindex == 0)
-		error("No DO loop is in effect");
+	NeedDo();
 	nextstmt = g_dostack[--g_doindex].loopptr;
 	checkend(cmdline);
 	skipelement(nextstmt);
@@ -5747,27 +6170,26 @@ void cmd_gosub(void)
 	CurrentLinePtr = nextstmt;
 }
 
+// MID$( = and BYTE( ='s string: the variable's own, found once (an index with a FUNCTION in it was worked out twice).
+// Anything more than a variable, as a$ + b$, is a string of its own, and the change is lost, as it always was.
+static unsigned char *MIPS16 StringToChange(unsigned char *arg)
+{
+	unsigned char *s = findvar(arg, V_NOFIND_ERR), *end;
+	if (VREC(g_VarIndex)->type & T_CONST)
+		StandardError(22);
+	if (!(FoundType() & T_STR))
+		error("Not a string");
+	end = skipvar(arg, true);
+	skipspace(end);
+	return *end ? getstring(arg) : s;
+}
+
 void cmd_mid(void)
 {
 	unsigned char *p;
-	int mid_vtype;
 	getcsargs(&cmdline, 5);
-	findvar(argv[0], V_NOFIND_ERR);
-	if (VREC(g_VarIndex)->type & T_CONST)
-		StandardError(22);
-	mid_vtype = VREC(g_VarIndex)->type;
-	int size = VREC(g_VarIndex)->size;
-#ifdef STRUCTENABLED
-	if (g_StructMemberType != 0)
-	{
-		mid_vtype = g_StructMemberType;
-		if (g_StructMemberType & T_STR)
-			size = g_StructMemberSize;
-	}
-#endif
-	if (!(mid_vtype & T_STR))
-		error("Not a string");
-	char *sourcestring = (char *)getstring(argv[0]);
+	unsigned char *sourcestring = StringToChange(argv[0]);
+	int size = FoundSize();
 	int start = getint(argv[2], 1, sourcestring[0]);
 	int num = -1;
 	if (argc == 5)
@@ -5775,8 +6197,15 @@ void cmd_mid(void)
 	if (start + (num < 0 ? 0 : num - 1) > sourcestring[0])
 		error("Selection exceeds length of string");
 	cmdline = GetAssignedValue(cmdline); // the '=' after the closing bracket (issue #101)
-	char *value = (char *)getstring(cmdline);
+	unsigned char *value = getstring(cmdline);
+	if (start + (num < 0 ? 0 : num - 1) > sourcestring[0])
+		error("Selection exceeds length of string"); // (a FUNCTION in the value can have made the string shorter)
 	int len = value[0];
+	if (value == sourcestring)
+	{ // MID$(a$, 2) = a$: a copy, as the text moves
+		value = GetTempStrMemory();
+		Mstrcpy(value, sourcestring);
+	}
 	if (num == -1)
 	{ // no length: as many characters as the value has, up to the end of the string (what was past it went into the
 	  // variable after it: issue #183)
@@ -5799,19 +6228,8 @@ void cmd_mid(void)
 }
 void cmd_byte(void)
 {
-	int byte_vtype;
 	getcsargs(&cmdline, 3);
-	findvar(argv[0], V_NOFIND_ERR);
-	if (VREC(g_VarIndex)->type & T_CONST)
-		StandardError(22);
-	byte_vtype = VREC(g_VarIndex)->type;
-#ifdef STRUCTENABLED
-	if (g_StructMemberType != 0)
-		byte_vtype = g_StructMemberType;
-#endif
-	if (!(byte_vtype & T_STR))
-		error("Not a string");
-	unsigned char *sourcestring = (unsigned char *)getstring(argv[0]);
+	unsigned char *sourcestring = StringToChange(argv[0]);
 	int start = getint(argv[2], 1, sourcestring[0]);
 	cmdline = GetAssignedValue(cmdline); // the '=' after the closing bracket (issue #101)
 	int value = getint(cmdline, 0, 255);
@@ -6526,7 +6944,7 @@ void MIPS16 cmd_frame(void)
 		else
 		{
 			// FRAME CURSOR panel_id, x, y â€” set the logical cursor position in a panel
-			getcsargs(&p, 5);
+			getcsvalues(&p, 5);
 			volatile int nargs = argc;
 			if (nargs < 5)
 				SyntaxError();
@@ -6551,7 +6969,7 @@ void MIPS16 cmd_frame(void)
 		int fc = gui_fcolour;
 		int cols = 1, rows = 1;
 		bool dual = false;
-		getcsargs(&p, 17);
+		getcsvaluesbut(&p, 17, ARG_WORD(7));
 		if (argc < 7)
 			SyntaxError();
 		int x = getint(argv[0], 0, framex - 1);
@@ -6581,7 +6999,7 @@ void MIPS16 cmd_frame(void)
 	{
 		// FRAME TITLE panel_id, text$ [, colour]
 		// Centres text in the top border of the panel or overlay.
-		getcsargs(&p, 5);
+		getcsvalues(&p, 5);
 		if (argc < 3)
 			SyntaxError();
 		int panel_id = getint(argv[0], 1, num_panels);
@@ -6623,7 +7041,7 @@ void MIPS16 cmd_frame(void)
 		// with T-junction characters connecting to the left and right borders.
 		int hfc = gui_fcolour;
 		bool hdual = false;
-		getcsargs(&p, 7);
+		getcsvaluesbut(&p, 7, ARG_WORD(3));
 		if (argc < 3)
 			SyntaxError();
 		int panel_id = getint(argv[0], 1, num_panels);
@@ -6679,7 +7097,7 @@ void MIPS16 cmd_frame(void)
 		// With WRAP:    text wraps to the next line within the panel.
 		// Newline characters (\n) move to the start of the next line within the panel.
 		bool wrap = false;
-		getcsargs(&p, 7);
+		getcsvaluesbut(&p, 7, ARG_WORD(3));
 		if (argc < 3)
 			SyntaxError();
 		int panel_id = getint(argv[0], 1, num_panels);
@@ -6779,7 +7197,7 @@ void MIPS16 cmd_frame(void)
 		// Handles backspace and wrapping. Enter terminates input.
 		// Result is stored in the specified variable (string, integer, or float).
 		// Works with both main-frame panels and visible overlays.
-		getcsargs(&p, 7);
+		getcsvaluesbut(&p, 7, ARG_LEAVE(1));
 		if (argc < 3)
 			SyntaxError();
 		int panel_id = getint(argv[0], 1, num_panels);
@@ -7080,7 +7498,7 @@ void MIPS16 cmd_frame(void)
 	{
 		// FRAME COLOUR panel_id, fg [, bg]
 		// Sets default foreground and optional background colour for a panel.
-		getcsargs(&p, 5);
+		getcsvalues(&p, 5);
 		if (argc < 3)
 			SyntaxError();
 		int panel_id = getint(argv[0], 1, num_panels);
@@ -7200,7 +7618,7 @@ void MIPS16 cmd_frame(void)
 	{
 		// FRAME PANEL id, x, y, w, h
 		// Manually define a panel at arbitrary frame buffer coordinates.
-		getcsargs(&p, 9);
+		getcsvalues(&p, 9);
 		if (argc < 9)
 			SyntaxError();
 		int id = getint(argv[0], 1, framex * framey);
@@ -7237,7 +7655,7 @@ void MIPS16 cmd_frame(void)
 		// Width and height include the border. Panel interior is (w-2) x (h-2).
 		int fc = gui_fcolour;
 		bool dual = false;
-		getcsargs(&p, 9);
+		getcsvaluesbut(&p, 9, ARG_WORD(4));
 		if (argc < 5)
 			SyntaxError();
 		int id = getint(argv[0], 1, framex * framey);
@@ -7328,7 +7746,7 @@ void MIPS16 cmd_frame(void)
 	{
 		// FRAME SHOW panel_id, x, y
 		// Shows an overlay at position (x, y) on the main frame.
-		getcsargs(&p, 5);
+		getcsvalues(&p, 5);
 		if (argc < 5)
 			SyntaxError();
 		int id = getint(argv[0], 1, num_panels);
@@ -7372,7 +7790,7 @@ void MIPS16 cmd_frame(void)
 		// Allocate a virtual buffer larger than the visible panel area.
 		// Content is written into the vbuf; a viewport is flushed to the
 		// frame/overlay buffer before rendering.
-		getcsargs(&p, 5);
+		getcsvalues(&p, 5);
 		if (argc < 5)
 			SyntaxError();
 		int id = getint(argv[0], 1, num_panels);
@@ -7401,7 +7819,7 @@ void MIPS16 cmd_frame(void)
 	{
 		// FRAME SCROLL panel_id, sx, sy
 		// Set the viewport scroll offset for a vbuf panel.
-		getcsargs(&p, 5);
+		getcsvalues(&p, 5);
 		if (argc < 5)
 			SyntaxError();
 		int id = getint(argv[0], 1, num_panels);
@@ -7441,7 +7859,7 @@ void MIPS16 cmd_frame(void)
 	{
 		// Legacy: FRAME x, y, text$ [, fc [, bc]]
 		int bc = 0, fc = gui_fcolour;
-		getcsargs(&cmdline, 9);
+		getcsvalues(&cmdline, 9);
 		if (argc < 5)
 			SyntaxError();
 		int x = getint(argv[0], 0, framex - 1);
@@ -7771,9 +8189,10 @@ bool array_comp(short in[MAXDIM], short out[MAXDIM])
 	return true;
 }
 
-void cmd_redim(void)
+void MIPS16 cmd_redim(void)
 {
     THREADS_NONE(); // (every thread's variables: Thread.c)
+	EraseAllowed();
 #ifdef rp2350
 	int dims[MAXDIM] = {0}, newdims[MAXDIM] = {0};
 #else
@@ -7875,6 +8294,7 @@ void cmd_redim(void)
 void MIPS16 cmd_erase(void)
 {
 	THREADS_NONE(); // (every thread's variables: Thread.c)
+	EraseAllowed(); // (nor in a FUNCTION: the statement that called it may have the address of the variable's data)
 	int i;
 	char p[MAXVARLEN + 1];
 	getcsargs(&cmdline, (MAX_ARG_COUNT * 2) - 1); // macro must be the first executable stmt in a block
@@ -7915,9 +8335,56 @@ static int DataFallToLibrary(unsigned char **p, unsigned char **lineptr)
 	return 1;
 }
 
+// a DATA item's text q into the string s, which holds size characters: made in a buffer, as the item can be longer than s
+// (it was written straight into s, over what followed, and its length checked after that: a long one stopped the computer)
+static void MIPS16 __attribute__((noinline)) ReadString(unsigned char *q, unsigned char *s, int size)
+{
+	unsigned char buf[STRINGSIZE];
+	int i, k, n = 0, quoted = *q == '"';
+	if (quoted)
+		q++;
+	while (*q && *q != (quoted ? '"' : '\''))
+	{
+		if (n == MAXSTRLEN)
+			error("String too long");
+		if (!quoted)
+		{
+			if (*q < 0x20 || *q >= 0x7f)
+				error("Invalid character");
+			buf[++n] = *q++; // copy up to the comma
+		}
+		else if (*q != '\\' || q[1] == '"' || q[1] == 0 || !OptionEscape)
+			buf[++n] = *q++;
+		else if ((isdigit(q[1]) && isdigit(q[2]) && isdigit(q[3])) || (q[1] == '&' && isxdigit(q[2]) && isxdigit(q[3])))
+		{ // the escape sequences, as getvalue reads them
+			if (q[1] == '&')
+				for (i = 0, k = 2; k < 4; k++)
+					i = i << 4 | (mytoupper(q[k]) >= 'A' ? mytoupper(q[k]) - 'A' + 10 : q[k] - '0');
+			else
+				i = (q[1] - '0') * 100 + (q[2] - '0') * 10 + q[3] - '0';
+			if (i == 0)
+				StandardErrorParamS(46, "$");
+			buf[++n] = i;
+			q += 4;
+		}
+		else
+		{
+			const char *from = "abefnqrtv", *to = "\a\b\e\f\n\"\r\t\v", *at = strchr(from, q[1]);
+			buf[++n] = at ? to[at - from] : q[1]; // (\\ is \, and \& without two hex digits the & itself)
+			q += 2;
+		}
+	}
+	if (memchr(buf + 1, 0, n))
+		n = strlen((char *)buf + 1); // (\256 is a zero, and ends the text as in getvalue)
+	if (n > size)
+		error("String too long");
+	*buf = n;
+	memcpy(s, buf, n + 1);
+}
+
 void MIPS16 cmd_read(void)
 {
-	int i, j, k, len, card;
+	int i, j, k, card;
 	unsigned char *p, *lineptr = NULL, *ptr;
 	unsigned short datatoken;
 	int vcnt, vidx, num_to_read = 0;
@@ -7943,7 +8410,13 @@ void MIPS16 cmd_read(void)
 	if (argc == 0)
 		SyntaxError();
 	;
-	// first count the elements and do the syntax checking
+	// first find each variable, once (it was twice, and called a FUNCTION in an index twice), count the elements and do
+	// the syntax checking
+	struct readarg
+	{
+		char *ptr;
+		int type, size, card;
+	} *arg = GetTempMemory(((argc + 1) / 2) * sizeof(struct readarg)), *a = arg;
 	for (vcnt = i = 0; i < argc; i++)
 	{
 		if (i & 0x01)
@@ -7954,9 +8427,21 @@ void MIPS16 cmd_read(void)
 		}
 		else
 		{
-			findvar(argv[i], V_FIND | V_EMPTY_OK);
+			a->ptr = findvar(argv[i], V_FIND | V_EMPTY_OK);
 			if (VREC(g_VarIndex)->type & T_CONST)
 				StandardError(22);
+			a->type = TypeMask(VREC(g_VarIndex)->type);
+			a->size = VREC(g_VarIndex)->size;
+#ifdef STRUCTENABLED
+			if (g_StructMemberType != 0)
+			{
+				if (emptyarray)
+					StandardError(47); // pts().x: the step from element to element would be the member's size, not the structure's
+				a->type = TypeMask(g_StructMemberType);
+				if (g_StructMemberType & T_STR)
+					a->size = g_StructMemberSize;
+			}
+#endif
 			card = 1;
 			if (emptyarray)
 			{ // empty array
@@ -7967,6 +8452,7 @@ void MIPS16 cmd_read(void)
 						card *= j;
 				}
 			}
+			(a++)->card = card;
 			num_to_read += card;
 		}
 	}
@@ -7974,49 +8460,16 @@ void MIPS16 cmd_read(void)
 	int *vtype = GetTempMemory(num_to_read * sizeof(int));
 	int *vsize = GetTempMemory(num_to_read * sizeof(int));
 	// step through the arguments and save the pointer and type
-	for (vcnt = i = 0; i < argc; i += 2)
+	for (a = arg, vcnt = i = 0; i < argc; i += 2, a++)
 	{
-		ptr = findvar(argv[i], V_FIND | V_EMPTY_OK);
-		vtbl[vcnt] = (char *)ptr;
-#ifdef STRUCTENABLED
-		if (emptyarray && g_StructMemberType != 0)
-			StandardError(47); // pts().x: the step from element to element would be the member's size, not the structure's
-#endif
-		card = 1;
-		if (emptyarray)
-		{ // empty array
-			for (k = 0; k < MAXDIM; k++)
-			{
-				j = (DimUpper(RAW_DIM((*VREC(g_VarIndex)), k)) - g_OptionBase + 1);
-				if (j)
-					card *= j;
-			}
-		}
-		for (k = 0; k < card; k++)
+		ptr = (unsigned char *)a->ptr;
+		for (k = 0; k < a->card; k++)
 		{
 			if (k)
-			{
-				if (VREC(g_VarIndex)->type & (T_INT | T_NBR))
-					ptr += 8;
-				else
-					ptr += VREC(g_VarIndex)->size + 1;
-				vtbl[vcnt] = (char *)ptr;
-			}
-#ifdef STRUCTENABLED
-			if (g_StructMemberType != 0)
-			{
-				vtype[vcnt] = TypeMask(g_StructMemberType);
-				vsize[vcnt] = (g_StructMemberType & T_STR) ? g_StructMemberSize : VREC(g_VarIndex)->size;
-			}
-			else
-			{
-				vtype[vcnt] = TypeMask(VREC(g_VarIndex)->type);
-				vsize[vcnt] = VREC(g_VarIndex)->size;
-			}
-#else
-			vtype[vcnt] = TypeMask(VREC(g_VarIndex)->type);
-			vsize[vcnt] = VREC(g_VarIndex)->size;
-#endif
+				ptr += (a->type & (T_INT | T_NBR)) ? 8 : a->size + 1;
+			vtbl[vcnt] = (char *)ptr;
+			vtype[vcnt] = a->type;
+			vsize[vcnt] = a->size;
 			vcnt++;
 		}
 	}
@@ -8090,122 +8543,17 @@ search_again:
 				goto search_again;
 			}
 			CurrentLinePtr = lineptr;
+			int item = NextData; // (a FUNCTION in the item can READ and RESTORE: this READ goes on from its own place)
 			if (vtype[vidx] & T_STR)
-			{
-				char *p1, *p2;
-				if (*argv[NextData] == '"')
-				{ // if quoted string
-					int toggle = 0;
-					for (len = 0, p1 = vtbl[vidx], p2 = (char *)argv[NextData] + 1; *p2 && *p2 != '"'; len++)
-					{
-						if (*p2 == '\\' && p2[1] != '"' && OptionEscape)
-							toggle ^= 1;
-						if (toggle)
-						{
-							if (*p2 == '\\' && isdigit((unsigned char)p2[1]) && isdigit((unsigned char)p2[2]) && isdigit((unsigned char)p2[3]))
-							{
-								p2++;
-								i = (*p2++) - 48;
-								i *= 10;
-								i += (*p2++) - 48;
-								i *= 10;
-								i += (*p2++) - 48;
-								if (i == 0)
-									StandardErrorParamS(46, "$");
-								*p1++ = i;
-							}
-							else
-							{
-								p2++;
-								switch (*p2)
-								{
-								case '\\':
-									*p1++ = '\\';
-									p2++;
-									break;
-								case 'a':
-									*p1++ = '\a';
-									p2++;
-									break;
-								case 'b':
-									*p1++ = '\b';
-									p2++;
-									break;
-								case 'e':
-									*p1++ = '\e';
-									p2++;
-									break;
-								case 'f':
-									*p1++ = '\f';
-									p2++;
-									break;
-								case 'n':
-									*p1++ = '\n';
-									p2++;
-									break;
-								case 'q':
-									*p1++ = '\"';
-									p2++;
-									break;
-								case 'r':
-									*p1++ = '\r';
-									p2++;
-									break;
-								case 't':
-									*p1++ = '\t';
-									p2++;
-									break;
-								case 'v':
-									*p1++ = '\v';
-									p2++;
-									break;
-								case '&':
-									p2++;
-									if (isxdigit((unsigned char)*p2) && isxdigit((unsigned char)p2[1]))
-									{
-										i = 0;
-										i = (i << 4) | ((mytoupper(*p2) >= 'A') ? mytoupper(*p2) - 'A' + 10 : *p2 - '0');
-										p++;
-										i = (i << 4) | ((mytoupper(*p2) >= 'A') ? mytoupper(*p2) - 'A' + 10 : *p2 - '0');
-										if (i == 0)
-											StandardErrorParamS(46, "$");
-										p2++;
-										*p1++ = i;
-									}
-									else
-										*p1++ = 'x';
-									break;
-								default:
-									*p1++ = *p2++;
-								}
-							}
-							toggle = 0;
-						}
-						else
-							*p1++ = *p2++;
-					}
-				}
-				else
-				{ // else if not quoted
-					for (len = 0, p1 = vtbl[vidx], p2 = (char *)argv[NextData]; *p2 && *p2 != '\''; len++, p1++, p2++)
-					{
-						if (*p2 < 0x20 || *p2 >= 0x7f)
-							error("Invalid character");
-						*p1 = *p2; // copy up to the comma
-					}
-				}
-				if (len > vsize[vidx])
-					error("String too long");
-				*p1 = 0;						   // terminate the string
-				CtoM((unsigned char *)vtbl[vidx]); // convert to a MMBasic string
-			}
+				ReadString(argv[item], (unsigned char *)vtbl[vidx], vsize[vidx]);
 			else if (vtype[vidx] & T_INT)
-				*((long long int *)vtbl[vidx]) = getinteger(argv[NextData]); // much easier if integer variable
+				*((long long int *)vtbl[vidx]) = getinteger(argv[item]); // much easier if integer variable
 			else
-				*((MMFLOAT *)vtbl[vidx]) = getnumber(argv[NextData]); // same for numeric variable
+				*((MMFLOAT *)vtbl[vidx]) = getnumber(argv[item]); // same for numeric variable
 
 			vidx++;
-			NextData += 2;
+			NextDataLine = lineptr;
+			NextData = item + 2;
 		}
 	}
 }
@@ -8465,6 +8813,13 @@ void cmd_on(void)
 		if (r == 0 || r > argc / 2)
 			return; // microsoft say that we just go on to the next line
 
+		unsigned char *target; // found before anything is pushed, as in cmd_gosub: a LOCAL in it was looked for a level
+							   // too deep, and one that is not there left the return stack one too high
+		if (isnamestart(*argv[r * 2]))
+			target = findlabel(argv[r * 2]); // must be a label
+		else
+			target = findline(getinteger(argv[r * 2]), true); // try for a line number
+
 		if (*argv[1] == ss[1])
 		{
 			// this is a GOSUB, same as a GOTO but we need to first push the return pointer
@@ -8478,11 +8833,7 @@ void cmd_on(void)
 			EnterLocalFrame(); // RETURN closes a profiling frame, as for GOSUB
 #endif
 		}
-
-		if (isnamestart(*argv[r * 2]))
-			nextstmt = findlabel(argv[r * 2]); // must be a label
-		else
-			nextstmt = findline(getinteger(argv[r * 2]), true); // try for a line number
+		nextstmt = target;
 	}
 	//    IgnorePIN = false;
 }
@@ -8583,7 +8934,7 @@ unsigned char *SetValue(unsigned char *p, int t, void *v, int maxlen)
 // has none), so neither a call made earlier in the SUB nor an interrupt
 // changes it - then 0x1E (record separator, to avoid a conflict with the
 // structure member syntax), then arg, the variable's own text, as text (see
-// Symbols.h).  VarName holds (MAXVARLEN * 2) + 1 bytes.  (cmd_dim, and Route
+// Symbols.h).  VarName holds STATICNAMELEN bytes.  (cmd_dim, and Route
 // B's compiled STATIC.)
 #ifdef rp2350
 #define STATICHELPER
@@ -8603,7 +8954,7 @@ STATICHELPER void StaticVarName(unsigned char *VarName, unsigned char *arg)
 	CopyName(def, VarName, &k); // symbol or text (see Symbols.h)
 	strcat((char *)VarName, "\x1e");
 	n = strlen((char *)VarName);
-	m = SymExpand(VarName + n, arg, strlen((char *)arg), (MAXVARLEN * 2) + 1 - 1 - n);
+	m = SymExpand(VarName + n, arg, strlen((char *)arg), STATICNAMELEN - 1 - n);
 	if (m < 0)
 		error("Variable name too long");
 	VarName[n + m] = 0;
@@ -8614,8 +8965,13 @@ STATICHELPER void StaticVarName(unsigned char *VarName, unsigned char *arg)
 // the data of the global variable VIndexSave.  (cmd_dim, and Route B.)
 STATICHELPER void StaticLink(unsigned char *arg, int typeSave, int VIndexSave)
 {
-	void *tv = findvar(arg, typeSave | V_LOCAL | V_FIND | V_DIM_VAR | V_DIM_NEW);
+	void *tv;
 	int j;
+#ifdef STRUCTENABLED
+	if (VREC(VIndexSave)->type & T_STRUCT)
+		g_StructArg = VREC(VIndexSave)->size; // (a FUNCTION called for the first values changed it)
+#endif
+	tv = findvar(arg, typeSave | V_LOCAL | V_FIND | V_DIM_VAR | V_DIM_NEW);
 #ifdef STRUCTENABLED
 	if (DimIsRealArray(RAW_DIM((*VREC(VIndexSave)), 0)) || (VREC(VIndexSave)->type & (T_STR | T_STRUCT)))
 #else
@@ -8636,6 +8992,120 @@ STATICHELPER void StaticLink(unsigned char *arg, int typeSave, int VIndexSave)
 
 /** @endcond */
 
+// A STATIC's text, name(bounds) LENGTH n, with its bounds and its length written as numbers, each worked out here, once.
+// findvar reads them to see if the variable is there, again to make it, and a third time for its local, and a FUNCTION in
+// them was called each time. It is the text itself when they are numbers already or there are none. What findvar has an
+// error for is left as it is for findvar. type is the declaration's: only a string has a LENGTH.
+static unsigned char *MIPS16 DimNumbers(unsigned char *arg, int type)
+{
+	unsigned char *p = arg, *q, *out, *o, c = '(';
+	int n = 0;
+	skipspace(p);
+	if (issymbol(*p))
+		p += symbolsize(*p); // the name: a symbol (Symbols.h), or text
+	else
+		while (isnamechar(*p))
+			p++;
+	if (*p == '$')
+	{
+		type = T_STR;
+		p++;
+	}
+	else if (*p == '%' || *p == '!')
+	{
+		type = T_INT;
+		p++;
+	}
+	q = p; // numbers already?
+	if (*q == '(')
+	{
+		do
+			q++;
+		while (isdigit(*q) || *q == ' ' || *q == ',');
+		if (*q == ')')
+			q++;
+		else
+			q = NULL;
+	}
+	if (q != NULL)
+	{
+		skipspace(q);
+		if (*q == 0 || !(type & T_STR) || (q = checkstring(q, (unsigned char *)"LENGTH")) == NULL)
+			return arg;
+		while (isdigit(*q))
+			q++;
+		if (*q == 0)
+			return arg;
+	}
+	out = GetTempMemory(STRINGSIZE * 2); // (the text, and at most MAXDIM + 1 numbers more)
+	memcpy(out, arg, p - arg);
+	o = out + (p - arg);
+	if (*p == '(')
+	{
+		do
+		{
+			MMFLOAT f;
+			long long int v;
+			unsigned char *s;
+			int t = T_NOTYPE;
+			p++;
+			skipspace(p);
+			if (n++ == MAXDIM || *p == ',' || *p == ')')
+				return arg;
+			p = evaluate(p, &f, &v, &s, &t, false);
+			if (t & T_STR)
+				return arg;
+			if (t & T_NBR)
+				v = FloatToInt32(f);
+			if (v < 0)
+				return arg; // (nor is a minus sign as text an operator)
+			*o++ = c;
+			c = ',';
+			IntToStr((char *)o, v, 10);
+			o += strlen((char *)o);
+			skipspace(p);
+		} while (*p == ',');
+		if (*p != ')')
+			return arg;
+		p++;
+		*o++ = ')';
+	}
+	skipspace(p);
+	if ((type & T_STR) && (q = checkstring(p, (unsigned char *)"LENGTH")) != NULL)
+	{
+		strcpy((char *)o, " LENGTH ");
+		IntToStr((char *)o + strlen((char *)o), getint(q, 1, MAXSTRLEN), 10);
+	}
+	else
+	{
+		if (*p)
+			*o++ = ' ';
+		strcpy((char *)o, (char *)p);
+	}
+	return out;
+}
+
+// In a declaration, the next AS, = or comment from p, or the end: past a LENGTH, but not inside its expression's brackets
+// or strings (a comparison is '=', a string may hold a ' - issue #104)
+static unsigned char *MIPS16 DimWord(unsigned char *p)
+{
+	for (int depth = 0; *p && !(depth == 0 && (*p == tokenAS || *p == (unsigned char)'\'' || *p == tokenEQUAL)); p++)
+	{
+		if (*p == '"')
+		{
+			while (p[1] && p[1] != '"')
+				p++;
+			if (p[1])
+				p++; // to the closing quote
+		}
+		else if (*p == '(' || (tokentype(*p) & T_FUN))
+			depth++;
+		else if (*p == ')')
+			depth--;
+	}
+	return p;
+}
+
 // define a variable
 // DIM [AS INTEGER|FLOAT|STRING] var[(d1 [,d2,...]] [AS INTEGER|FLOAT|STRING] [, ..., ...]
 // LOCAL also uses this function the routines only differ in that LOCAL can only be used in a sub/fun
@@ -8643,13 +9113,20 @@ void MIPS16 cmd_dim(void)
 {
 	int i, j, k, type, typeSave, ImpliedType = 0, VIndexSave, StaticVar = false;
 	unsigned char *p, chSave, *chPosit;
-	unsigned char VarName[(MAXVARLEN * 2) + 1];
+	unsigned char VarName[STATICNAMELEN];
+	unsigned char *vn;
 	void *v;
+#ifdef STRUCTENABLED
+	int ImpliedStruct, StructArg; // (g_StructArg for the names, and for this one: a call of a FUNCTION changes it)
+#endif
 
 	if (*cmdline == tokenAS)
 		cmdline++;									// this means that we can use DIM AS INTEGER a, b, etc
 	p = CheckIfTypeSpecified(cmdline, &type, true); // check for DIM FLOAT A, B, ...
 	ImpliedType = type;
+#ifdef STRUCTENABLED
+	ImpliedStruct = g_StructArg;
+#endif
 	{ //  macro must be the first executable stmt in a block
 		getcsargs(&p, (MAX_ARG_COUNT * 2) - 1);
 		if ((argc & 0x01) == 0)
@@ -8660,23 +9137,10 @@ void MIPS16 cmd_dim(void)
 		{
 			type = ImpliedType;			 // each name has the type before the names, or its own AS type (set back
 										 // only after making a variable, a STATIC whose global existed kept the one before)
-			p = skipvar(argv[i], false); // point to after the variable
-			// skip over a LENGTH keyword if there and see if we can find "AS": not inside the LENGTH
-			// expression's brackets or strings (a comparison is '=', a string may hold a ' - issue #104)
-			for (int depth = 0; *p && !(depth == 0 && (*p == tokenAS || *p == (unsigned char)'\'' || *p == tokenEQUAL)); p++)
-			{
-				if (*p == '"')
-				{
-					while (p[1] && p[1] != '"')
-						p++;
-					if (p[1])
-						p++; // to the closing quote
-				}
-				else if (*p == '(' || (tokentype(*p) & T_FUN))
-					depth++;
-				else if (*p == ')')
-					depth--;
-			}
+#ifdef STRUCTENABLED
+			StructArg = ImpliedStruct;
+#endif
+			p = DimWord(skipvar(argv[i], false)); // point to after the variable, and any LENGTH: to an "AS" or an "="
 			chSave = *p;
 			chPosit = p;
 			*p = 0; // save the char then terminate the string so that LENGTH is evaluated correctly
@@ -8689,6 +9153,21 @@ void MIPS16 cmd_dim(void)
 				p = CheckIfTypeSpecified(p, &type, true); // and get the type
 				if (!(type & T_IMPLIED))
 					error("Variable type");
+#ifdef STRUCTENABLED
+				StructArg = g_StructArg;
+#endif
+				skipspace(p);
+				if ((type & T_STR) && checkstring(p, (unsigned char *)"LENGTH"))
+				{ // AS STRING LENGTH n, as in a TYPE: findvar reads the length after the name (it was passed over in silence)
+					unsigned char *to = DimWord(p);
+					int l = strlen((char *)argv[i]);
+					vn = GetTempMemory(l + 1 + (to - p) + 1);
+					memcpy(vn, argv[i], l);
+					vn[l] = ' ';
+					memcpy(vn + l + 1, p, to - p);
+					argv[i] = vn;
+					p = to;
+				}
 			}
 
 			if (cmdtoken == cmdLOCAL)
@@ -8698,15 +9177,22 @@ void MIPS16 cmd_dim(void)
 				type |= V_LOCAL; // local if defined in a sub/fun
 			}
 
+#ifdef STRUCTENABLED
+			if (type & T_STRUCT)
+				argv[i] = DimNumbers(argv[i], type); // (findvar must not call a FUNCTION for the bounds)
+#endif
 			if (cmdtoken == cmdSTATIC)
 			{
 				if (g_LocalIndex == 0)
 					error("Invalid here");
+				argv[i] = DimNumbers(argv[i], type); // (worked out once)
 				StaticVarName(VarName, argv[i]);
 				StaticVar = NAMELEN_STATIC;				  // flag for marking the variable as static
 			}
-			else
-				strcpy((char *)VarName, (char *)argv[i]);
+			vn = StaticVar ? VarName : argv[i]; // (it was copied into VarName, unchecked)
+#ifdef STRUCTENABLED
+			g_StructArg = StructArg;
+#endif
 
 			typeSave = type;
 			if (StaticVar)
@@ -8715,7 +9201,7 @@ void MIPS16 cmd_dim(void)
 				// reused across calls, so we must NOT raise "$ already
 				// declared".  Use the historical two-step: probe first, then
 				// create only if missing.
-				v = findvar(VarName, type | V_NOFIND_NULL);
+				v = findvar(vn, type | V_NOFIND_NULL);
 				VIndexSave = g_VarIndex;
 			}
 			else
@@ -8729,7 +9215,7 @@ void MIPS16 cmd_dim(void)
 			}
 			if (v == NULL)
 			{																 // not found (or not yet looked up for non-STATIC case)
-				v = findvar(VarName, type | V_FIND | V_DIM_VAR | V_DIM_NEW); // create the variable
+				v = findvar(vn, type | V_FIND | V_DIM_VAR | V_DIM_NEW);		 // create the variable
 				type = TypeMask(VREC(g_VarIndex)->type);
 				VIndexSave = g_VarIndex;
 				// Mark static variables with NAMELEN_STATIC so struct member lookup skips them
@@ -8870,7 +9356,7 @@ void MIPS16 cmd_dim(void)
 			else
 			{
 				if (!StaticVar)
-					error("$ already declared", VarName);
+					error("$ already declared", vn);
 			}
 
 			// if it is a STATIC var create a local var pointing to the global var
@@ -8884,7 +9370,7 @@ void MIPS16 cmd_dim(void)
 	}
 }
 
-void cmd_const(void)
+void MIPS16 cmd_const(void)
 {
 	unsigned char *p;
 	void *v;
@@ -10404,6 +10890,7 @@ void MIPS16 fun_struct(void)
 		int member_type, member_offset, member_size;
 		int num_elements, i, start_idx;
 		int use_regex = 0;
+		char *text_cstr = NULL, *pattern_cstr = NULL;
 		void *size_var = NULL;
 		int64_t *size_var_int = NULL;
 		MMFLOAT *size_var_float = NULL;
@@ -10479,6 +10966,8 @@ void MIPS16 fun_struct(void)
 		unsigned char *s = NULL;
 		int t = T_NOTYPE;
 		evaluate(argv[2], &f, &i64, &s, &t, false);
+		if (t & T_STR)
+			s = argstringkept(s, argv, argc, 2);
 
 		// Get optional start index (argv[4] if provided and non-empty)
 		// For regex mode (argc==7): start is in argv[4] (optional), size var is in argv[6]
@@ -10568,8 +11057,11 @@ void MIPS16 fun_struct(void)
 				{
 					// Regex search mode
 					int match_length;
-					char *text_cstr = GetTempMemory(STRINGSIZE);
-					char *pattern_cstr = GetTempMemory(STRINGSIZE);
+					if (text_cstr == NULL)
+					{ // (once: two for each element filled the list of temporary blocks)
+						text_cstr = GetTempMemory(STRINGSIZE);
+						pattern_cstr = GetTempMemory(STRINGSIZE);
+					}
 
 					// Convert MMBasic string to C string
 					memcpy(text_cstr, val + 1, *val);
@@ -10579,10 +11071,7 @@ void MIPS16 fun_struct(void)
 					memcpy(pattern_cstr, s + 1, *s);
 					pattern_cstr[*s] = '\0';
 
-					int tmp = OptionEscape;
-					OptionEscape = 0;
 					int match_idx = re_match(pattern_cstr, text_cstr, &match_length);
-					OptionEscape = tmp;
 
 					if (match_idx != -1)
 					{
@@ -10635,7 +11124,7 @@ void MIPS16 fun_struct(void)
 			error("Syntax: STRUCT(OFFSET typename@, element@)", '$', '$'); // error()'s codes as text go in as @ arguments (issue #111)
 
 		// Get the structure type name (argv[0])
-		typename_str = getstring(argv[0]);
+		typename_str = getstringkept(argv, argc, 0);
 
 		// Get the element/member name (argv[2])
 		element_str = getstring(argv[2]);
@@ -10703,7 +11192,7 @@ void MIPS16 fun_struct(void)
 			error("Syntax: STRUCT(TYPE typename@, element@)", '$', '$'); // error()'s codes as text go in as @ arguments (issue #111)
 
 		// Get the structure type name (argv[0])
-		typename_str = getstring(argv[0]);
+		typename_str = getstringkept(argv, argc, 0);
 
 		// Get the element/member name (argv[2])
 		element_str = getstring(argv[2]);
@@ -10811,7 +11300,7 @@ int format_string(char *c, int n)
 	return count;
 }
 /* the MM. names back in place of the ~(A) codes tokenise() made of them: false, and the line as it was, if it would not fit */
-static bool MIPS16 replaceAlpha(char *str, const char *replacements[MMEND])
+static bool MIPS16 replaceAlpha(char *str, const char *const replacements[MMEND])
 {
 	char buffer[STRINGSIZE]; // Buffer to store the modified string
 	int bufferIndex = 0;
@@ -10900,7 +11389,7 @@ static unsigned char *MIPS16 ListExpand(listline_t *l, unsigned char *p, bool ti
 				CommandToken tkn = commandtbl_decode(p);
 				p += sizeof(CommandToken);
 				firstnonwhite = false;
-				if (tkn == GetCommandValue((unsigned char *)"Let"))
+				if (tkn == GetCommandValue((unsigned char *)"Let") && !LetNeeded(p))
 					continue; // use nothing if it LET
 				if (tight && tkn == GetCommandValue((unsigned char *)"Print"))
 				{

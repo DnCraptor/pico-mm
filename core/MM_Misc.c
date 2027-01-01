@@ -28,6 +28,7 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF
 #include "core/pm_pio_shared.h"
 #include "core/elf/elf_picomite.h"
 #include "core/tcc/tcc_picomite.h"
+#include "TTF.h"
 #include "SDIO.h"
 #ifdef PICOMITEWEB
 #include "WiFi.h" // setwifi() — defined in net/WiFi.c
@@ -58,6 +59,9 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF
 #ifdef rp2350
 #include "pico/rand.h"
 #include "stepper.h"
+#ifdef LOADER
+#include "Loader.h"
+#endif
 extern bool stepper_query_position_mm(char axis, float *pos_mm);
 extern int stepper_query_active(void);
 #endif
@@ -221,7 +225,7 @@ unsigned char *TickInt[NBRSETTICKS] = {NULL};
 volatile unsigned char TickActive[NBRSETTICKS] = {0};
 unsigned char *OnKeyGOSUB = NULL;
 unsigned char *OnPS2GOSUB = NULL;
-const char *daystrings[] = {"dummy", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"};
+const char *const daystrings[] = {"dummy", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"};
 const char *CaseList[] = {"", "LOWER", "UPPER"};
 int OptionErrorCheck;
 unsigned char EchoOption = true;
@@ -659,9 +663,10 @@ static bool WordUTC(unsigned char *p)
 }
 void fun_datetime(void)
 {
-    sret = GetTempStrMemory(); // this will last for the life of the command
-    bool utc = false;
-    if (checkstring(ep, (unsigned char *)"NOW") || (utc = WordUTC(ep)))
+    bool utc = false, now = checkstring(ep, (unsigned char *)"NOW") || (utc = WordUTC(ep));
+    time_t timestamp = now ? 0 : getinteger(ep);
+    sret = GetTempStrMemory(); // (after the argument, which changes sret)
+    if (now)
     {
         int year, month, day, hour, minute, second;
         if (utc)
@@ -685,7 +690,6 @@ void fun_datetime(void)
         struct tm *tm;
         struct tm tma;
         tm = &tma;
-        time_t timestamp = getinteger(ep); /* See README.md if your system lacks timegm(). */
         tm = gmtime(&timestamp);
         IntToStrPad((char *)sret, tm->tm_mday, '0', 2, 10);
         sret[2] = '-';
@@ -716,6 +720,12 @@ time_t get_epoch(int year, int month, int day, int hour, int minute, int second)
     return timegm(tm);
 }
 
+bool DateOK(int d, int m, int y) // is there such a day
+{
+    int days = m == 2 ? 28 + (y % 4 == 0 && (y % 100 != 0 || y % 400 == 0)) : 30 + ((m + (m >> 3)) & 1);
+    return m >= 1 && m <= 12 && d >= 1 && d <= days;
+}
+
 void fun_epoch(void)
 {
     unsigned char *arg;
@@ -744,7 +754,7 @@ void fun_epoch(void)
         }
         if (y >= 0 && y < 100)
             y += 2000;
-        if (d < 1 || d > 31 || m < 1 || m > 12 || y < 1902 || y > 2999)
+        if (!DateOK(d, m, y) || y < 1902 || y > 2999)
             error("Invalid date");
         h = atoi((char *)argv[6]);
         min = atoi((char *)argv[8]);
@@ -781,52 +791,52 @@ void fun_epoch(void)
 }
 
 #ifdef USE_THREADS
-uint64_t PauseStart; // the running thread's: an interrupted PAUSE goes on from it (MM_Misc.h)
-#endif
-#ifdef USE_THREADS
-/* PAUSE's wait of f microseconds, pausetoken the statement to run again if an interrupt cuts it short. CPU SLEEP's
-   too while the program has threads: a PAUSE there, as the CMM2's, so the other threads run meanwhile. */
-void PauseUs(MMFLOAT f, unsigned char *pausetoken)
-{
-    uint64_t us;
-    static uint64_t IntPauseTimer;
+uint64_t PauseUntil; // the running thread's: the time its PAUSE ends at, kept while an interrupt cuts it short (MM_Misc.h)
 #else
-void cmd_pause(void)
-{
-    unsigned char *pausetoken = CmdTokenPtr; // this statement, to re-run if an interrupt cuts the pause short
-    MMFLOAT f;
-    uint64_t us;
-    static uint64_t PauseStart, IntPauseTimer;
-    f = getnumber(cmdline) * 1000;    // the delay in microseconds
+static uint64_t PauseUntil; // the time PAUSE ends at, kept while an interrupt cuts it short
 #endif
-    if (f < 0 || f > 2147483647000.0) // up to 2147483647 ms (about 24 days), as the manual says
-        StandardError(21);
-    if (f < 2)
-        return;
-
-    if (f < 1500)
+// this PAUSE was cut short by an interrupt and goes on now: its time is known, and the argument is not evaluated again
+// (a FUNCTION in it was called once more for every interrupt)
+static bool PauseGoesOn(void)
+{
+    return PauseInterrupted && InterruptReturn == NULL;
+}
+/* PAUSE's wait of f microseconds (f is not looked at when it goes on), pausetoken the statement to run again if an
+   interrupt cuts it short. CPU SLEEP's too while the program has threads: a PAUSE there, as the CMM2's, so the other
+   threads run meanwhile. */
+static void PauseUs(MMFLOAT f, unsigned char *pausetoken)
+{
+    uint64_t us = 0, until;
+    if (!PauseGoesOn())
     {
-        PauseStart = time_us_64() + (uint64_t)f;
-        while (time_us_64() < PauseStart)
+        if (f < 0 || f > 2147483647000.0) // up to 2147483647 ms (about 24 days), as the manual says
+            StandardError(21);
+        if (f < 2)
+            return;
+        us = (uint64_t)FloatToInt64(f); // (not 32 bits: that ended PAUSE at 2147483 ms, 36 minutes)
+        if (f < 1500)
         {
-        } // if less than 1.5mS do the pause right now
-        return; // and exit straight away
+            until = time_us_64() + us;
+            while (time_us_64() < until)
+            {
+            } // if less than 1.5mS do the pause right now
+            return; // and exit straight away
+        }
     }
-    us = (uint64_t)FloatToInt64(f); // (not 32 bits: that ended PAUSE at 2147483 ms, 36 minutes)
 
     if (InterruptReturn == NULL)
     {
         // we are running pause in a normal program
-        // first check if we have reentered (from an interrupt) and only zero the timer if we have NOT been interrupted.
+        // first check if we have reentered (from an interrupt) and only set the end if we have NOT been interrupted.
         // This means an interrupted pause will resume from where it was when interrupted
         if (!PauseInterrupted)
-            PauseStart = time_us_64();
+            PauseUntil = time_us_64() + us;
         PauseInterrupted = false;
 #ifdef USE_THREADS
         ThreadDoing(1); // (the list after Ctrl-C: in PAUSE)
 #endif
 
-        while (time_us_64() < us + PauseStart)
+        while (time_us_64() < PauseUntil)
         {
             CheckAbort();
             if (check_interrupt())
@@ -846,31 +856,34 @@ void cmd_pause(void)
             }
 #ifdef USE_THREADS
             if (ThreadCount) // the threads run meanwhile (Thread.c): back at the time, for an interrupt, or when none can run
-                ThreadSleepUntil(us + PauseStart);
+                ThreadSleepUntil(PauseUntil);
 #endif
         }
-        PauseInterrupted = false;
 #ifdef USE_THREADS
         ThreadDoing(0);
 #endif
     }
     else
     {
-        // we are running pause in an interrupt, this is much simpler but note that
-        // we use a different timer from the main pause code (above)
-        IntPauseTimer = time_us_64();
-        while (time_us_64() < us + IntPauseTimer)
+        // we are running pause in an interrupt: no interrupt is taken, and no thread runs
+        until = time_us_64() + us;
+        while (time_us_64() < until)
             CheckAbort();
     }
 }
-#ifdef USE_THREADS
 void cmd_pause(void)
 {
-    unsigned char *pausetoken = CmdTokenPtr;        // this statement, to re-run if an interrupt cuts the pause short
-    PauseUs(getnumber(cmdline) * 1000, pausetoken); // the delay in microseconds
+    unsigned char *pausetoken = CmdTokenPtr; // this statement, to re-run if an interrupt cuts the pause short (taken now: a
+                                             // FUNCTION in the argument moves it)
+    PauseUs(PauseGoesOn() ? 0 : getnumber(cmdline) * 1000, pausetoken); // the delay in microseconds
 }
-#endif
 
+// a LONGSTRING's position or count, 1 to max: checked after all the arguments, as a FUNCTION in one can change the array
+static void LongCheck(long long int i, long long int max)
+{
+    if (i < 1 || i > max)
+        error("~ is invalid (valid is ~ to ~)", i, 1LL, max);
+}
 #ifdef rp2350
 void cmd_longString(void)
 #else
@@ -906,10 +919,10 @@ void MIPS16 cmd_longString(void)
         getcsargs(&tp, 3);
         if (argc != 3)
             StandardError(2);
+        p = (char *)getstring(argv[2]); // (first: a FUNCTION in it can add to the same array)
         j = parseintegerarray(argv[0], &dest, 1, 1, NULL, true, NULL) - 1;
         q = (char *)&dest[1];
         q += dest[0];
-        p = (char *)getstring(argv[2]);
         nbr = i = *p++;
         if (j * 8 < dest[0] + i)
             error("Integer array too small");
@@ -922,15 +935,16 @@ void MIPS16 cmd_longString(void)
     if (tp)
     {
         int64_t *dest = NULL;
-        uint32_t trim;
+        long long int trim;
         char *p, *q = NULL;
         int i;
         getcsargs(&tp, 3);
         if (argc != 3)
             StandardError(2);
+        trim = getinteger(argv[2]);
         parseintegerarray(argv[0], &dest, 1, 1, NULL, true, NULL);
+        LongCheck(trim, dest[0]);
         q = (char *)&dest[1];
-        trim = getint(argv[2], 1, dest[0]);
         i = dest[0] - trim;
         p = q + trim;
         while (i--)
@@ -944,14 +958,16 @@ void MIPS16 cmd_longString(void)
         int64_t *dest = NULL;
         char *p = NULL;
         char *q = NULL;
-        int i, nbr;
+        int i;
+        long long int nbr;
         getcsargs(&tp, 5);
         if (argc != 5)
             StandardError(2);
-        parseintegerarray(argv[0], &dest, 1, 1, NULL, true, NULL);
+        p = (char *)getstringkept(argv, argc, 2);
+        nbr = getinteger(argv[4]);
+        parseintegerarray(argv[0], &dest, 1, 1, NULL, true, NULL); // (last: a FUNCTION in either can change the array)
+        LongCheck(nbr, dest[0] - *p + 1);
         q = (char *)&dest[1];
-        p = (char *)getstring(argv[2]);
-        nbr = getint(argv[4], 1, dest[0] - *p + 1);
         q += nbr - 1;
         i = *p++;
         while (i--)
@@ -969,10 +985,10 @@ void MIPS16 cmd_longString(void)
         if (argc != 5)
             StandardError(2);
         int64_t nbr = getint(argv[2], 0, 0x7FFFFFFF);
+        p = (char *)getstring(argv[4]); // (before the array is emptied: it can be in the text)
         j = parseintegerarray(argv[0], &dest, 1, 1, NULL, true, NULL) - 1;
         q = (char *)&dest[1];
         dest[0] = 0;
-        p = (char *)getstring(argv[4]);
         if (nbr > *p)
             nbr = *p;
         i = nbr; // the count cut to the string's length
@@ -1042,19 +1058,19 @@ void MIPS16 cmd_longString(void)
         int64_t *dest = NULL, *src = NULL;
         char *p = NULL;
         char *q = NULL;
-        int i, j, nbr, start;
+        int i, j, nbr = 0x7FFFFFFF;
+        long long int start;
         getcsargs(&tp, 7);
         if (argc < 5)
             StandardError(2);
+        start = getinteger(argv[4]);
+        if (argc == 7)
+            nbr = getint(argv[6], 0, 0x7FFFFFFF);
         j = parseintegerarray(argv[0], &dest, 1, 1, NULL, true, NULL) - 1;
         q = (char *)&dest[1];
         parseintegerarray(argv[2], &src, 2, 1, NULL, false, NULL);
+        LongCheck(start, src[0]);
         p = (char *)&src[1];
-        start = getint(argv[4], 1, src[0]);
-        if (argc == 7)
-            nbr = getint(argv[6], 0, 0x7FFFFFFF);
-        else
-            nbr = src[0];
         p += start - 1;
         if (nbr > src[0] - start + 1) // (nbr + start could overflow)
         {
@@ -1173,22 +1189,15 @@ void MIPS16 cmd_longString(void)
     if (tp)
     {
         int64_t *dest = NULL, *src = NULL;
-        char *p = NULL;
-        char *q = NULL;
-        int i = 0, j;
+        int j;
         getcsargs(&tp, 3);
         if (argc != 3)
             StandardError(2);
         j = parseintegerarray(argv[0], &dest, 1, 1, NULL, true, NULL) - 1; // element 0 holds the length
-        q = (char *)&dest[1];
-        dest[0] = 0;
         parseintegerarray(argv[2], &src, 2, 1, NULL, false, NULL);
-        p = (char *)&src[1];
         if (j * 8 < src[0])
-            StandardError(23);
-        i = src[0];
-        while (i--)
-            *q++ = *p++;
+            StandardError(23); // (the destination is as it was: it can be the source)
+        memmove(&dest[1], &src[1], src[0]);
         dest[0] = src[0];
         return;
     }
@@ -1235,11 +1244,12 @@ void MIPS16 cmd_longString(void)
             parselongAES(p, 16, &keyx[0], &iv[0], &src, &dest);
             qq = (char *)&src[1];
             q = (char *)&dest[1];
-            dest[0] = src[0] + 16;
-            memcpy(&q[16], qq, src[0]);
+            int64_t len = src[0]; // (src can be dest)
+            dest[0] = len + 16;
+            memmove(&q[16], qq, len);
             memcpy(q, iv, 16);
             AES_init_ctx_iv(&ctx, keyx, iv);
-            AES_CBC_encrypt_buffer(&ctx, (unsigned char *)&q[16], src[0]);
+            AES_CBC_encrypt_buffer(&ctx, (unsigned char *)&q[16], len);
             return;
         }
         else if ((p = checkstring(tp, (unsigned char *)"DECRYPT CBC")))
@@ -1250,7 +1260,7 @@ void MIPS16 cmd_longString(void)
             qq = (char *)&src[1];
             q = (char *)&dest[1];
             memcpy(iv, qq, 16); // restore the IV
-            memcpy(q, &qq[16], dest[0]);
+            memmove(q, &qq[16], dest[0]);
             AES_init_ctx_iv(&ctx, keyx, iv);
             AES_CBC_decrypt_buffer(&ctx, (unsigned char *)q, dest[0]);
             return;
@@ -1295,11 +1305,12 @@ void MIPS16 cmd_longString(void)
             parselongAES(p, 16, &keyx[0], &iv[0], &src, &dest);
             qq = (char *)&src[1];
             q = (char *)&dest[1];
-            dest[0] = src[0] + 16;
-            memcpy(&q[16], qq, src[0]);
+            int64_t len = src[0]; // (src can be dest)
+            dest[0] = len + 16;
+            memmove(&q[16], qq, len);
             memcpy(q, iv, 16);
             AES_init_ctx_iv(&ctx, keyx, iv);
-            AES_CTR_xcrypt_buffer(&ctx, (unsigned char *)&q[16], src[0]);
+            AES_CTR_xcrypt_buffer(&ctx, (unsigned char *)&q[16], len);
             return;
         }
         else if ((p = checkstring(tp, (unsigned char *)"DECRYPT CTR")))
@@ -1310,7 +1321,7 @@ void MIPS16 cmd_longString(void)
             qq = (char *)&src[1];
             q = (char *)&dest[1];
             memcpy(iv, qq, 16); // restore the IV
-            memcpy(q, &qq[16], dest[0]);
+            memmove(q, &qq[16], dest[0]);
             AES_init_ctx_iv(&ctx, keyx, iv);
             AES_CTR_xcrypt_buffer(&ctx, (unsigned char *)q, dest[0]);
             return;
@@ -1584,6 +1595,8 @@ void fun_LInstr(void)
     if (argc < 3 || argc > 7)
         StandardError(2);
     int64_t start;
+    // (first: a FUNCTION in the start can change it; a regular expression's backslashes are its own)
+    Mstrcpy((unsigned char *)srch, argc == 7 ? RawString(argv[2]) : getstring(argv[2]));
     if (argc >= 5 && *argv[4])
         start = getinteger(argv[4]) - 1;
     else
@@ -1592,7 +1605,6 @@ void fun_LInstr(void)
     str = (char *)&src[0];
     if (argc < 7)
     {
-        Mstrcpy((unsigned char *)srch, (unsigned char *)getstring(argv[2]));
         slen = *srch;
         iret = 0;
         if (start > src[0] || start < 0 || slen == 0 || src[0] == 0 || slen > src[0] - start)
@@ -1623,10 +1635,6 @@ void fun_LInstr(void)
         error("Regular expressions not supported on PICOMITEMIN");
 #else
       // Alternate regex library as used in Armmite H7
-        int tmp = OptionEscape;
-        OptionEscape = 0;
-        Mstrcpy((unsigned char *)srch, (unsigned char *)getstring(argv[2]));
-        OptionEscape = tmp;
         int match_length;
         void *temp;
         MMFLOAT *tempf = NULL;
@@ -1808,19 +1816,7 @@ void cmd_date(void)
             if (mm >= 1 && mm <= 12)
             {
                 // check days
-                if ((dd >= 1 && dd <= 31) && (mm == 1 || mm == 3 || mm == 5 || mm == 7 || mm == 8 || mm == 10 || mm == 12))
-                {
-                }
-                else if ((dd >= 1 && dd <= 30) && (mm == 4 || mm == 6 || mm == 9 || mm == 11))
-                {
-                }
-                else if ((dd >= 1 && dd <= 28) && (mm == 2))
-                {
-                }
-                else if (dd == 29 && mm == 2 && (yy % 400 == 0 || (yy % 4 == 0 && yy % 100 != 0)))
-                {
-                }
-                else
+                if (!DateOK(dd, mm, yy))
                     error("Day is invalid");
             }
             else
@@ -1879,7 +1875,6 @@ void fun_day(void)
     tm = &tma;
     time_t time_of_day;
     int i;
-    sret = GetTempStrMemory(); // this will last for the life of the command
     int d, m, y;
     if (!checkstring(ep, (unsigned char *)"NOW"))
     {
@@ -1899,7 +1894,7 @@ void fun_day(void)
         }
         if (y >= 0 && y < 100)
             y += 2000;
-        if (d < 1 || d > 31 || m < 1 || m > 12 || y < 1902 || y > 2999)
+        if (!DateOK(d, m, y) || y < 1902 || y > 2999)
             error("Invalid date");
         tm->tm_year = y - 1900;
         tm->tm_mon = m - 1;
@@ -1912,7 +1907,6 @@ void fun_day(void)
         i = tm->tm_wday;
         if (i == 0)
             i = 7;
-        strcpy((char *)sret, daystrings[i]);
     }
     else
     {
@@ -1929,8 +1923,9 @@ void fun_day(void)
         i = tm->tm_wday;
         if (i == 0)
             i = 7;
-        strcpy((char *)sret, daystrings[i]);
     }
+    sret = GetTempStrMemory(); // (after the argument, which changes sret)
+    strcpy((char *)sret, daystrings[i]);
     CtoM(sret);
     targ = T_STR;
 }
@@ -1960,7 +1955,9 @@ void cmd_time(void)
     gettimefromepoch(&year, &month, &day, &hour, &minute, &second);
     if (t & T_STR)
     {
-        arg = getCstring(cmdline);
+        arg = GetTempStrMemory(); // (the value just worked out: evaluated again, a FUNCTION in it was called twice)
+        Mstrcpy(arg, ss);
+        MtoC(arg);
         {
             getargs(&arg, 5, (unsigned char *)":"); // this is a macro and must be the first executable stmt in a block
             if (argc % 2 == 0)
@@ -1987,7 +1984,7 @@ void cmd_time(void)
         /* TIME$ = n: the clock moved by n seconds, the date with it (Peter, 10 December 2026: "yes, fix it"). It
            took the new time of day and kept the date, so TIME$ = -3 at 00:00:01 put the clock a day on, less the
            3 seconds. Moved as it is kept, in UTC (ClockMove, core/Clock.c), not by way of local time. */
-        offset = getinteger(cmdline);
+        offset = t & T_INT ? i64 : FloatToInt64(f);
         SecondsTimer = 0;
         ClockMove(offset);
         return;
@@ -2705,12 +2702,12 @@ void MIPS16 cmd_library(void)
         ;
         if (ProgramRunning())
             StandardError(10);
-        int fnbr = FindFreeFileNbr();
         if (!InitSDCard())
             return;
         if (!LibPresent())
             error("No library to store");
         char *pp = (char *)getFstring(argv[0]);
+        int fnbr = FindFreeFileNbr();
         AppendDefaultExtension((char *)pp, ".lib");
         if (!BasicFileOpen((char *)pp, fnbr, FA_WRITE | FA_CREATE_ALWAYS))
             return;
@@ -2768,10 +2765,10 @@ void MIPS16 cmd_library(void)
         ;
         if (ProgramRunning())
             StandardError(10);
-        int fnbr = FindFreeFileNbr();
         if (!InitSDCard())
             return;
         char *pp = (char *)getFstring(argv[0]);
+        int fnbr = FindFreeFileNbr();
         AppendDefaultExtension((char *)pp, ".lib");
         fsize = FileSize((char *)pp);
         if (!BasicFileOpen((char *)pp, fnbr, FA_READ))
@@ -2837,8 +2834,8 @@ void cmd_settick(void)
     }
     else
     {
-        TickPeriod[irq] = period;
         TickInt[irq] = GetIntAddress(argv[2]); // get a pointer to the interrupt routine
+        TickPeriod[irq] = period;              // (after it: with an error in the name nothing is changed)
         TickTimer[irq] = 0;                    // set the timer running (the 1 ms timer signals when it is due)
         TickActive[irq] = 1;
     }
@@ -8118,7 +8115,7 @@ void MIPS16 cmd_option(void)
                 idle = getint(p, 0, 250);
 #ifdef PICOMITEPC3
             if (!btc_available())
-                error("Bluetooth is off (OPTION RADIO)");
+                error(Option.Radio & RADIO_BT_OFF ? "Bluetooth is off (OPTION RADIO)" : "Bluetooth not available");
 #endif
             if (AUDIO_BLUETOOTH)
             { /* already the output: just the timeout changes, no restart */
@@ -8777,10 +8774,10 @@ void MIPS16 cmd_option(void)
         ;
         if (ProgramRunning())
             StandardError(10);
-        int fnbr = FindFreeFileNbr();
         if (!InitSDCard())
             return;
         char *pp = (char *)getFstring(argv[0]);
+        int fnbr = FindFreeFileNbr();
         AppendDefaultExtension((char *)pp, ".opt");
         if (!BasicFileOpen((char *)pp, fnbr, FA_WRITE | FA_CREATE_ALWAYS))
             return;
@@ -8797,11 +8794,11 @@ void MIPS16 cmd_option(void)
         if (!(argc == 1))
             SyntaxError();
         ;
-        int fnbr = FindFreeFileNbr();
         int fsize;
         if (!InitSDCard())
             return;
         char *pp = (char *)getFstring(argv[0]);
+        int fnbr = FindFreeFileNbr();
         AppendDefaultExtension((char *)pp, ".opt");
         fsize = FileSize((char *)pp);
         if (!BasicFileOpen((char *)pp, fnbr, FA_READ))
@@ -9687,7 +9684,9 @@ void MIPS16 fun_info(void)
     }
     else if ((tp = checkstring(ep, (unsigned char *)"MODIFIED")))
     {
-        MMInfoModified((char *)getFstring(tp), (char *)sret, STRINGSIZE);
+        char *name = (char *)getFstring(tp);
+        sret = GetTempStrMemory(); // after the name, which sets sret and targ if it is a join or a function (upstream f74b7969)
+        MMInfoModified(name, (char *)sret, STRINGSIZE);
         CtoM(sret);
         targ = T_STR;
         return;
@@ -9873,7 +9872,7 @@ void MIPS16 fun_info(void)
             long long int i64;
             unsigned char *ss;
             int t = 0;
-            char code, *ptr;
+            char code;
             char *string = GetTempStrMemory();
             skipspace(tp);
 #if defined(CYW43_ON_BOARD)
@@ -9919,9 +9918,9 @@ void MIPS16 fun_info(void)
             if (codecheck(tp))
                 evaluate(tp, &f, &i64, &ss, &t, false);
             if (t & T_STR)
-            {
-                ptr = (char *)getCstring(tp);
-                strcpy(string, ptr);
+            { // (the value just worked out: evaluated again, a FUNCTION in it was called twice)
+                Mstrcpy((unsigned char *)string, ss);
+                MtoC((unsigned char *)string);
             }
             else
             {
@@ -10060,26 +10059,10 @@ void MIPS16 fun_info(void)
         }
         else if ((tp = checkstring(ep, (unsigned char *)"PIN")))
         {
-            int pin;
-            {
-                // Wrap getpinarg in OptionErrorSkip so that invalid pins
-                // (e.g. HDMI-reserved, CYW43-reserved, or genuinely invalid)
-                // are caught here instead of aborting. The raw pin number is
-                // preserved in g_pinarg_result for subsequent range checks.
-                int saved = OptionErrorSkip, depth = ExecDepth;
-                OptionErrorSkip = 1;
-                if (setjmp(ErrNext) == 0)
-                {
-                    pin = getpinarg(tp);
-                }
-                else
-                {
-                    pin = g_pinarg_result; // retrieve the raw pin before validation failed
-                    MMerrno = 0;           // clear the error since we handled it
-                    ExecDepth = depth;     // (the error may have come from a FUNCTION in the expression)
-                }
-                OptionErrorSkip = saved;
-            }
+            // a pin that is not there, or is reserved, has a status too: only an error in the argument itself is one
+            // (every error was caught here, which hid those of a FUNCTION in it and lost ON ERROR SKIP's place)
+            int pin = pinnumber(tp, false);
+            sret = GetTempStrMemory(); // (the argument has changed it)
             PinStatusText(pin, (char *)sret);
             CtoM(sret);
             targ = T_STR;
@@ -10270,6 +10253,10 @@ void MIPS16 fun_info(void)
             SyntaxError();
         ;
     }
+#ifdef LOADER
+    else if (TTFInfo(ep)) // (TEXT WIDTH and TEXT FIT)
+        return;
+#endif
 #ifndef PICOMITEVGA
     else if (checkstring(ep, (unsigned char *)"TOUCH"))
     {
@@ -10302,7 +10289,9 @@ void MIPS16 fun_info(void)
         }
         if (ap)
         {
-            targ = ThreadArg(getinteger(ap), &iret, &fret, (char *)sret);
+            int n = getinteger(ap);
+            sret = GetTempStrMemory(); // (the number has changed it)
+            targ = ThreadArg(n, &iret, &fret, (char *)sret);
             return;
         }
         if (lp)
@@ -10393,11 +10382,9 @@ void MIPS16 fun_info(void)
         }
         else if ((tp = checkstring(ep, (unsigned char *)"VALID CPUSPEED")))
         {
-            iret = 1;
             uint32_t speed = getint(tp, MIN_CPU, MAX_CPU);
             uint vco, postdiv1, postdiv2;
-            if (!check_sys_clock_khz(speed, &vco, &postdiv1, &postdiv2))
-                iret = 0;
+            iret = check_sys_clock_khz(speed, &vco, &postdiv1, &postdiv2) ? 1 : 0; // (after getint, which changes iret)
 #ifdef PM_PIO_HDMI
             if (!PM_PIO_HDMI_VALID_SPEED(speed)) iret = 0;
 #endif
@@ -10490,11 +10477,11 @@ void MIPS16 cmd_cpu(void)
         unsigned char *pausetoken = CmdTokenPtr; // (this statement, to run again after an interrupt: as PAUSE's)
 #endif
         getcsargs(&p, 3);
-        totalseconds = getnumber(p);
+        totalseconds = PauseGoesOn() ? 1 : getnumber(p); // (an interrupt cut it short: its end is known)
         if (totalseconds <= 0.0)
             error("Invalid period");
 #ifdef USE_THREADS
-        if (ThreadCount)
+        if (ThreadCount || PauseGoesOn())
         { // with threads a PAUSE of n seconds, as the CMM2's CPU SLEEP: the other threads run meanwhile (Thread.c)
             PauseUs(totalseconds * 1000000, pausetoken);
             return;
@@ -10712,14 +10699,18 @@ void cmd_poke(void)
             error("VARTBL has been removed: use PEEK(VARHEADER var) and POKE VAR"); // (there is no one table now)
         if ((p = checkstring(argv[0], (unsigned char *)"VAR")))
         {
+            unsigned int offset = getinteger(argv[2]); // (first: a FUNCTION in them can ERASE the variable)
+            int value = getinteger(argv[4]);
             pp = findvar(p, V_FIND | V_EMPTY_OK | V_NOFIND_ERR);
             if (VREC(g_VarIndex)->type & T_CONST)
                 StandardError(22);
-            *((char *)pp + (unsigned int)getinteger(argv[2])) = getinteger(argv[4]);
+            *((char *)pp + offset) = value;
             return;
         }
         // the default is the old syntax of:   POKE hiaddr, loaddr, byte
-        *(char *)(((int)getinteger(argv[0]) << 16) + (int)getinteger(argv[2])) = getinteger(argv[4]);
+        int address = (int)getinteger(argv[0]) << 16;
+        address += (int)getinteger(argv[2]);
+        *(char *)address = getinteger(argv[4]);
     }
 }
 
@@ -11024,6 +11015,7 @@ __attribute__((optimize("Os"))) static int format_digits(char *D, double val, in
         *decpt = 1;
         return 1;
     }
+    NumbersBegin(); // (Memory.c: the big integers' memory)
     r = __d2b(re, val, &e, &bits); // val = r * 2^e
     s = __i2b(re, 1);
     if (e > 0)
@@ -11105,8 +11097,7 @@ __attribute__((optimize("Os"))) static int format_digits(char *D, double val, in
             }
         }
     }
-    _Bfree(re, r);
-    _Bfree(re, s);
+    NumbersEnd();
     while (n > 1 && D[n - 1] == '0')
         n--;
     D[n] = 0;
@@ -11307,10 +11298,11 @@ void fun_format(void)
     }
     if (inspec != 2)
         error("Format specification not found");
+    MMFLOAT v = getnumber(argv[0]);           // before sret is set: a string function, a join or MM.INFO in the number sets it too
     sret = GetTempMainMemory(2 * STRINGSIZE); // literal text (up to 253) + the field (up to 250): CtoM then refuses over 255
     // Render the value with the in-built FloatToStr rather than pico printf,
     // whose float conversions are broken (wrong normalisation at powers of ten).
-    format_float((char *)sret, fmt, getnumber(argv[0]));
+    format_float((char *)sret, fmt, v);
     CtoM(sret);
     targ = T_STR;
 }
@@ -11718,6 +11710,14 @@ int checkdetailinterrupts(void)
         intaddr = I2C2_Slave_Send_IntLine;         // set the next stmt to the interrupt location
         goto GotAnInterrupt;
     }
+#ifdef LOADER
+    if (TTSDue() != NULL && INTMAY(TTSDue()))
+    {
+        intaddr = TTSDue();
+        TTSTaken();
+        goto GotAnInterrupt;
+    }
+#endif
     if (WAVInterrupt != NULL && WAVcomplete && INTMAY(WAVInterrupt))
     {
         WAVcomplete = false;

@@ -37,6 +37,7 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF
 #include <math.h>
 #include "MMBasic_Includes.h"
 #include "Hardware_Includes.h"
+#include "TTF.h"
 #include "hardware/spi.h"
 #include "Memory.h"
 #include "DrawInternal.h"
@@ -267,6 +268,42 @@ void DrawTriangle(int x0, int y0, int x1, int y1, int x2, int y2, int c, int fil
 // in the case of the MX170 this function is called directly by MMBasic when the GUI command is used
 // in the case of the MX470 it is called by MX470GUI in GUI.c
 const int colours[16] = {0x00, 0xFF, 0x4000, 0x40ff, 0x8000, 0x80ff, 0xff00, 0xffff, 0xff0000, 0xff00FF, 0xff4000, 0xff40ff, 0xff8000, 0xff80ff, 0xffff00, 0xffffff};
+#ifndef PICOMITEMIN
+/* LOAD FONT's font: font 8 while there is one, and a block of the BASIC heap.  Whatever empties that heap calls
+   LoadedFontSet(NULL) (InitHeap), so when this is not NULL its block can always be freed.  It goes when a program
+   starts (PrepareProgram) or is loaded, and stays at the prompt. */
+unsigned char *LoadedFont = NULL;
+bool LoadedFontRun = false; // a program loaded it
+
+// 'font' is font 8 from here on, or the built-in one is again (NULL).  The size is taken again if font 8 is selected
+void MIPS16 LoadedFontSet(unsigned char *font)
+{
+#ifdef LOADER
+    if (font)
+        TTFOff(LOADFONT_NBR); // (a TrueType font 8 goes)
+#endif
+    LoadedFont = font;
+    FontTable[LOADFONT_NBR - 1] = font ? font : (unsigned char *)TinyFont;
+    if ((gui_font >> 4) == LOADFONT_NBR - 1)
+        SetFont(gui_font);
+}
+void MIPS16 LoadedFontFree(void)
+{
+    unsigned char *font = LoadedFont;
+    if (font == NULL)
+        return;
+    LoadedFontSet(NULL);
+    FreeMemory(font);
+}
+/* A program has ended: the font it loaded stays, as its DefineFonts do, but not where font 8 is the prompt's own (OPTION
+   LCDPANEL CONSOLE 8): it may have only digits, and the prompt and the program's error message could not be read. */
+void MIPS16 LoadedFontEnd(void)
+{
+    if (LoadedFontRun && (PromptFont >> 4) == LOADFONT_NBR - 1)
+        LoadedFontFree();
+    LoadedFontRun = false;
+}
+#endif
 void MIPS16 initFonts(void)
 {
     FontTable[0] = (unsigned char *)font1;
@@ -284,7 +321,7 @@ void MIPS16 initFonts(void)
     FontTable[4] = (unsigned char *)Inconsola;
     FontTable[5] = (unsigned char *)ArialNumFontPlus;
     FontTable[6] = (unsigned char *)F_6x8_LE;
-    FontTable[7] = (unsigned char *)TinyFont;
+    FontTable[7] = LoadedFont ? LoadedFont : (unsigned char *)TinyFont; // (LOADFONT_NBR)
     FontTable[8] = (unsigned char *)font8x10;
     FontTable[9] = NULL;
     FontTable[10] = NULL;
@@ -403,7 +440,10 @@ void MIPS16 cmd_guiMX170(void)
         else if (t & T_INT)
             s = (unsigned char *)&i64;
         else if (t & T_STR)
+        {
+            s = argstringkept(s, argv, argc, 4);
             bytes = *s++;
+        }
 
         if (argc > 5 && *argv[6])
             w = getint(argv[6], 1, HRes);
@@ -1079,10 +1119,11 @@ void DrawBox(int x1, int y1, int x2, int y2, int w, int c, int fill)
         y1 = y2;
         y2 = t;
     }
-    if (w > x2 - x1)
-        w = x2 - x1;
-    if (w > y2 - y1)
-        w = y2 - y1;
+    // (one more than the difference: a box one pixel wide or high had no sides at all)
+    if (w > x2 - x1 + 1)
+        w = x2 - x1 + 1;
+    if (w > y2 - y1 + 1)
+        w = y2 - y1 + 1;
 
     if (w > 0)
     {
@@ -1094,7 +1135,8 @@ void DrawBox(int x1, int y1, int x2, int y2, int w, int c, int fill)
         w++;
     }
 
-    if (fill >= 0)
+    // (sides that meet leave nothing to fill: DrawRectangle takes its corners in either order)
+    if (fill >= 0 && x1 + w <= x2 - w && y1 + w <= y2 - w)
         DrawRectangle(x1 + w, y1 + w, x2 - w, y2 - w, fill);
 }
 
@@ -1134,7 +1176,7 @@ void MIPS16 DrawRBox(int x1, int y1, int x2, int y2, int radius, int c, int fill
         radius = maxr;
     if (radius < 1)
     { // degenerate to an ordinary rectangle (no rounding possible)
-        if (fill >= 0)
+        if (fill >= 0 && x2 - x1 > 1 && y2 - y1 > 1) // (one pixel wide or high, it went outside the box)
             DrawRectangle(x1 + 1, y1 + 1, x2 - 1, y2 - 1, fill);
         DrawRectangle(x1, y1, x2, y1, c); // top side
         DrawRectangle(x1, y2, x2, y2, c); // bottom side
@@ -1230,22 +1272,29 @@ void DrawCircle(int x, int y, int radius, int w, int c, int fill, MMFLOAT aspect
     int asp;
     MMFLOAT aspect2;
 
+    if (aspect < 0)
+        aspect = -aspect; // the same ellipse (a ring of it drew nothing)
     if (w > 1)
     {
+        // a line that is wider than the ellipse is high or wide leaves no centre: what is worked out for one is then
+        // negative, and drew a part of it, or a ring's odd pixels
+        bool centre = (radius >= w && aspect * (MMFLOAT)radius >= (MMFLOAT)w);
         if (fill >= 0)
         {
             // Thick border with filled centre
             DrawCircle(x, y, radius, 0, c, c, aspect);
+            if (!centre || radius == w)
+                return;
             aspect2 = ((aspect * (MMFLOAT)radius) - (MMFLOAT)w) / ((MMFLOAT)(radius - w));
             DrawCircle(x, y, radius - w, 0, fill, fill, aspect2);
         }
-        else
+        else if (radius >= 0) // (as the others: nothing for a negative radius, which was an error for want of memory)
         {
             // OPTIMIZED: Thick border with empty centre - LINE BY LINE
-            int r1 = radius - w;
+            int r1 = centre ? radius - w : -1; // (-1: none)
             int r2 = radius;
 
-            aspect2 = ((aspect * (MMFLOAT)r2) - (MMFLOAT)w) / ((MMFLOAT)r1);
+            aspect2 = (r1 > 0 ? ((aspect * (MMFLOAT)r2) - (MMFLOAT)w) / ((MMFLOAT)r1) : 1.0);
 
             // Use new line-by-line algorithm - DRAMATICALLY reduced memory!
             DrawCircleRingLineByLine(x, y, r1, r2, c, aspect, aspect2);
@@ -2048,6 +2097,10 @@ void GUIPrintChar(int fnt, int fc, int bc, char c, int orientation)
 *****************************************************************************************/
 void GUIPrintString(int x, int y, int fnt, int jh, int jv, int jo, int fc, int bc, char *str)
 {
+#ifdef LOADER
+    if (TTFString(x, y, fnt, jh, jv, jo, fc, bc, str))
+        return;
+#endif
     CurrentX = x;
     CurrentY = y;
     if (jo == ORIENT_NORMAL)
@@ -2243,10 +2296,15 @@ void cmd_text(void)
     {
         if (*argv[8] == '#')
             argv[8]++;
-        font = getint(argv[8], 1, FONT_TABLE_SIZE);
+        font = FontArg(argv[8]);
     }
     if (FontTable[font - 1] == NULL)
         error("Invalid font #%", font);
+#ifdef LOADER
+    if (TTFONT(font - 1))
+        scale = TTFSize(font, argc > 9 ? argv[10] : NULL) << 8;
+    else
+#endif
     if (argc > 9 && *argv[10])
         scale = getint(argv[10], 1, 15);
     if (argc > 11 && *argv[12])
@@ -2492,7 +2550,7 @@ void cmd_circle(void)
             {
                 x = (xfptr == NULL ? STRIDE_INT(xptr, i, xstride) : (int)STRIDE_FLOAT(xfptr, i, xstride));
                 y = (yfptr == NULL ? STRIDE_INT(yptr, i, ystride) : (int)STRIDE_FLOAT(yfptr, i, ystride));
-                r = (rfptr == NULL ? STRIDE_INT(rptr, i, rstride) : (int)STRIDE_FLOAT(rfptr, i, rstride)) - 1;
+                r = (rfptr == NULL ? STRIDE_INT(rptr, i, rstride) : (int)STRIDE_FLOAT(rfptr, i, rstride)); // (it was 1 less)
                 if (nw > 1)
                     w = (wfptr == NULL ? STRIDE_INT(wptr, i, wstride) : (int)STRIDE_FLOAT(wfptr, i, wstride));
                 if (nc > 1)
@@ -3613,20 +3671,15 @@ void MIPS16 fun_at(void)
         error("Invalid function");
     //	if((argc == 3 || argc == 5)) StandardError(2);
     //	AutoLineWrap = false;
-    CurrentX = getinteger(argv[0]);
+    int x = getinteger(argv[0]), y = 0, mode = 0; // (all of them first: a FUNCTION in one can print)
     if (argc >= 3 && *argv[2])
-        CurrentY = getinteger(argv[2]);
+        y = getinteger(argv[2]);
     if (argc == 5)
-    {
-        PrintPixelMode = getinteger(argv[4]);
-        if (PrintPixelMode < 0 || PrintPixelMode > 7)
-        {
-            PrintPixelMode = 0;
-            StandardError(21);
-        }
-    }
-    else
-        PrintPixelMode = 0;
+        mode = getint(argv[4], 0, 7);
+    CurrentX = x;
+    if (argc >= 3 && *argv[2])
+        CurrentY = y;
+    PrintPixelMode = mode;
 
     // BJR: VT100 set cursor location: <esc>[y;xf
     //      where x and y are ASCII string integers.
@@ -3940,15 +3993,21 @@ void fun_mmvres(void)
 
 void MIPS16 cmd_font(void)
 {
+#ifdef LOADER
+    if (TTFClose(cmdline))
+        return;
+#endif
     getcsargs(&cmdline, 3);
     if (argc < 1)
         StandardError(2);
     if (*argv[0] == '#')
         ++argv[0];
-    if (argc == 3)
-        SetFont(((getint(argv[0], 1, FONT_TABLE_SIZE) - 1) << 4) | getint(argv[2], 1, 15));
-    else
-        SetFont(((getint(argv[0], 1, FONT_TABLE_SIZE) - 1) << 4) | 1);
+    int font = FontArg(argv[0]);
+#ifdef LOADER
+    if (TTFSelect(font, argc == 3 ? argv[2] : NULL))
+        return;
+#endif
+    SetFont(((font - 1) << 4) | (argc == 3 ? getint(argv[2], 1, 15) : 1));
     if (Option.DISPLAY_CONSOLE && !CurrentLinePtr)
     { // if we are at the command prompt on the LCD
 #ifdef PICOMITEVGA
@@ -6639,8 +6698,11 @@ void DrawCircleRingLineByLine(int x, int y, int r1, int r2, int c, MMFLOAT aspec
     int asp_outer = aspect * (MMFLOAT)(1 << 10);
     int asp_inner = aspect2 * (MMFLOAT)(1 << 10);
 
-    // Process each horizontal line
-    for (int scan_y = 0; scan_y <= (r2 << 1); scan_y++)
+    // Process each horizontal line that is on the screen (each takes the whole circle's steps: with a radius of 3000
+    // the lines above and below it took four seconds)
+    int first = (y_base < 0 ? -y_base : 0);
+    int last = (y_base + (r2 << 1) >= VRes ? VRes - 1 - y_base : (r2 << 1));
+    for (int scan_y = first; scan_y <= last; scan_y++)
     {
         int y_coord = y_base + scan_y;
 
@@ -6652,7 +6714,8 @@ void DrawCircleRingLineByLine(int x, int y, int r1, int r2, int c, MMFLOAT aspec
         generate_circle_scanline(r2, center_x_outer, center_y, scan_y, 1, ints_per_line, line_buf, asp_outer);
 
         // Generate inner circle contributions (to subtract)
-        generate_circle_scanline(r1, center_x_inner, center_y, scan_y, 0, ints_per_line, line_buf, asp_inner);
+        if (r1 >= 0)
+            generate_circle_scanline(r1, center_x_inner, center_y, scan_y, 0, ints_per_line, line_buf, asp_inner);
 
         // Draw this line
         draw_line_from_buffer(line_buf, ints_per_line, x_base, y_coord, c);
@@ -6670,6 +6733,10 @@ void DisplayPutC(char c)
 
     if (!Option.DISPLAY_CONSOLE)
         return;
+#ifdef LOADER
+    if (TTFPut(c))
+        return;
+#endif
     // if it is printable and it is going to take us off the right hand end of the screen do a CRLF
     if (c >= FontTable[gui_font >> 4][2] && c < FontTable[gui_font >> 4][2] + FontTable[gui_font >> 4][3])
     {

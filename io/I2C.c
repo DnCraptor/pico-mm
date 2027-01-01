@@ -312,19 +312,11 @@ void cmd_i2c(void)
     i2cDisable(p);
   else if ((p = checkstring(cmdline, (unsigned char *)"WRITE")) != NULL)
   {
-    if (I2C0SDApin == Option.SYSTEM_I2C_SDA)
-      I2C_Timeout = 1000;
     i2cSend(p);
-    if (I2C0SDApin == Option.SYSTEM_I2C_SDA)
-      I2C_Timeout = SystemI2CTimeout;
   }
   else if ((p = checkstring(cmdline, (unsigned char *)"READ")) != NULL)
   {
-    if (I2C0SDApin == Option.SYSTEM_I2C_SDA)
-      I2C_Timeout = 1000;
     i2cReceive(p);
-    if (I2C0SDApin == Option.SYSTEM_I2C_SDA)
-      I2C_Timeout = SystemI2CTimeout;
   }
   else if ((p = checkstring(cmdline, (unsigned char *)"CHECK")) != NULL)
     i2cCheck(p);
@@ -351,19 +343,11 @@ void cmd_i2c2(void)
     i2c2Disable(p);
   else if ((p = checkstring(cmdline, (unsigned char *)"WRITE")) != NULL)
   {
-    if (I2C1SDApin == Option.SYSTEM_I2C_SDA)
-      I2C2_Timeout = 1000;
     i2c2Send(p);
-    if (I2C1SDApin == Option.SYSTEM_I2C_SDA)
-      I2C2_Timeout = SystemI2CTimeout;
   }
   else if ((p = checkstring(cmdline, (unsigned char *)"READ")) != NULL)
   {
-    if (I2C1SDApin == Option.SYSTEM_I2C_SDA)
-      I2C2_Timeout = 1000;
     i2c2Receive(p);
-    if (I2C1SDApin == Option.SYSTEM_I2C_SDA)
-      I2C2_Timeout = SystemI2CTimeout;
   }
   else if ((p = checkstring(cmdline, (unsigned char *)"CHECK")) != NULL)
     i2c2Check(p);
@@ -422,20 +406,21 @@ void __not_in_flash_func(i2c1_irq_handler)(void)
 void i2cSlave(unsigned char *p)
 {
   int addr;
-  getcsargs(&p, 5);
+  getcsvaluesbut(&p, 5, ARG_WORD(1) | ARG_WORD(2));
   if (argc != 5)
     StandardError(2);
   if (I2C_Status & I2C_Status_Slave)
     error("Slave already open");
   addr = getinteger(argv[0]);
+  char *send = (char *)GetIntAddress(argv[2]), *receive = (char *)GetIntAddress(argv[4]); // (an error in one left the pins reserved)
   ExtCfg(I2C0SDApin, EXT_COM_RESERVED, 0);
   ExtCfg(I2C0SCLpin, EXT_COM_RESERVED, 0);
   gpio_pull_up(PinDef[I2C0SDApin].GPno);
   gpio_pull_up(PinDef[I2C0SCLpin].GPno);
   i2c_init(i2c0, 400000);
   I2C_Slave_Addr = addr;
-  I2C_Slave_Send_IntLine = (char *)GetIntAddress(argv[2]);    // get the interrupt routine's location
-  I2C_Slave_Receive_IntLine = (char *)GetIntAddress(argv[4]); // get the interrupt routine's location
+  I2C_Slave_Send_IntLine = send;
+  I2C_Slave_Receive_IntLine = receive;
   IntSignal();
   i2c_set_slave_mode(i2c0, true, I2C_Slave_Addr);
   // Enable the I2C interrupts we want to process
@@ -449,20 +434,21 @@ void i2cSlave(unsigned char *p)
 void i2c2Slave(unsigned char *p)
 {
   int addr;
-  getcsargs(&p, 5);
+  getcsvaluesbut(&p, 5, ARG_WORD(1) | ARG_WORD(2));
   if (argc != 5)
     StandardError(2);
   if (I2C2_Status & I2C_Status_Slave)
     error("Slave already open");
   addr = getinteger(argv[0]);
+  char *send = (char *)GetIntAddress(argv[2]), *receive = (char *)GetIntAddress(argv[4]); // (an error in one left the pins reserved)
   ExtCfg(I2C1SDApin, EXT_COM_RESERVED, 0);
   ExtCfg(I2C1SCLpin, EXT_COM_RESERVED, 0);
   gpio_pull_up(PinDef[I2C1SDApin].GPno);
   gpio_pull_up(PinDef[I2C1SCLpin].GPno);
   i2c_init(i2c1, 400000);
   I2C2_Slave_Addr = addr;
-  I2C2_Slave_Send_IntLine = (char *)GetIntAddress(argv[2]);    // get the interrupt routine's location
-  I2C2_Slave_Receive_IntLine = (char *)GetIntAddress(argv[4]); // get the interrupt routine's location
+  I2C2_Slave_Send_IntLine = send;
+  I2C2_Slave_Receive_IntLine = receive;
   IntSignal();
   i2c_set_slave_mode(i2c1, true, I2C2_Slave_Addr);
   // Enable the I2C interrupts we want to process
@@ -1211,10 +1197,12 @@ void MIPS16 cmd_rtc(void)
     if (argc != 3)
       StandardError(2);
 
+    uint8_t reg = getint(argv[0], 0, 255); // (before findvar: the number can be a variable, whose type was then used)
     ptr = findvar(argv[2], V_FIND);
     if (VREC(g_VarIndex)->type & T_CONST)
       StandardError(22);
-    if (VREC(g_VarIndex)->type & T_STR)
+    int type = FoundType(); // (a structure's member has its own)
+    if (type & T_STR)
       StandardError(6);
 
     // Detect RTC
@@ -1222,12 +1210,11 @@ void MIPS16 cmd_rtc(void)
       StandardError(30);
 
     // Read register
-    uint8_t reg = getint(argv[0], 0, 255);
     uint8_t value = 0;
     if (!RtcReadRegister(reg, &value))
       StandardError(30);
 
-    if (VREC(g_VarIndex)->type & T_NBR)
+    if (type & T_NBR)
       *(MMFLOAT *)ptr = value;
     else
       *(long long int *)ptr = value;
@@ -1236,7 +1223,7 @@ void MIPS16 cmd_rtc(void)
 
   if ((p = checkstring(cmdline, (unsigned char *)"SETREG")) != NULL)
   {
-    getcsargs(&p, 3);
+    getcsvalues(&p, 3);
     if (argc != 3)
       StandardError(2);
 
@@ -1314,6 +1301,26 @@ void i2c2Disable(unsigned char *p)
     error("Allocated to System I2C");
 }
 
+// I2C WRITE and READ on the system's bus have a second, not the system's own time limit: from here on only, after the
+// arguments, in which a FUNCTION can use the bus. Foreground - update mmI2Cvalue
+static void I2CLong(unsigned char *raw)
+{
+  bool system = I2C0SDApin == Option.SYSTEM_I2C_SDA;
+  if (system)
+    I2C_Timeout = 1000;
+  i2c_masterCommand(1, raw, 1);
+  if (system)
+    I2C_Timeout = SystemI2CTimeout;
+}
+static void I2C2Long(unsigned char *raw)
+{
+  bool system = I2C1SDApin == Option.SYSTEM_I2C_SDA;
+  if (system)
+    I2C2_Timeout = 1000;
+  i2c2_masterCommand(1, raw, 1);
+  if (system)
+    I2C2_Timeout = SystemI2CTimeout;
+}
 // send data to an I2C slave - master mode
 void i2cSend(unsigned char *p)
 {
@@ -1329,20 +1336,20 @@ void i2cSend(unsigned char *p)
   i2c_options = getinteger(argv[2]);
   if (i2c_options < 0 || i2c_options > 3)
     StandardError(21);
-  I2C_Status = 0;
-  if (i2c_options & 0x01)
-    I2C_Status = I2C_Status_BusHold;
-  I2C_Addr = addr;
   sendlen = getint(argv[4], 1, 256);
 
   GetCommsTxData(argv, argc, 6, sendlen, buf);
+  I2C_Status = 0; // (after the data: a FUNCTION in it can use the bus)
+  if (i2c_options & 0x01)
+    I2C_Status = I2C_Status_BusHold;
+  I2C_Addr = addr;
   for (i = 0; i < sendlen; i++)
     I2C_Send_Buffer[i] = (unsigned char)buf[i];
 
   I2C_Sendlen = sendlen;
   I2C_Rcvlen = 0;
 
-  i2c_masterCommand(1, NULL, 1); // Foreground - update mmI2Cvalue
+  I2CLong(NULL);
 }
 // send data to an I2C slave - master mode
 void i2cSendSlave(unsigned char *p, int channel)
@@ -1395,20 +1402,20 @@ void i2c2Send(unsigned char *p)
   i2c2_options = getinteger(argv[2]);
   if (i2c2_options < 0 || i2c2_options > 3)
     StandardError(21);
-  I2C2_Status = 0;
-  if (i2c2_options & 0x01)
-    I2C2_Status = I2C_Status_BusHold;
-  I2C2_Addr = addr;
   sendlen = getint(argv[4], 1, 256);
 
   GetCommsTxData(argv, argc, 6, sendlen, buf);
+  I2C2_Status = 0; // (after the data: a FUNCTION in it can use the bus)
+  if (i2c2_options & 0x01)
+    I2C2_Status = I2C_Status_BusHold;
+  I2C2_Addr = addr;
   for (i = 0; i < sendlen; i++)
     I2C_Send_Buffer[i] = (unsigned char)buf[i];
 
   I2C2_Sendlen = sendlen;
   I2C2_Rcvlen = 0;
 
-  i2c2_masterCommand(1, NULL, 1); // Foreground - update mmI2Cvalue
+  I2C2Long(NULL);
 }
 
 void i2cCheck(unsigned char *p)
@@ -1506,24 +1513,24 @@ void i2cReceive(unsigned char *p)
     error("I2C not open");
   addr = getinteger(argv[0]);
   i2c_options = getint(argv[2], 0, 1);
-  I2C_Status = 0;
+  rcvlen = getinteger(argv[4]);
+  if (rcvlen < 1)
+    StandardError(21);
+  GetCommsRxDest(argv, argc, 6, rcvlen, &dest);
+  I2C_Status = 0; // (after the arguments: a FUNCTION in them can use the bus)
   I2C_Rcvbuf_Float = NULL;
   I2C_Rcvbuf_Int = NULL;
   I2C_Rcvbuf_String = NULL;
   if (i2c_options & 0x01)
     I2C_Status = I2C_Status_BusHold;
   I2C_Addr = addr;
-  rcvlen = getinteger(argv[4]);
-  if (rcvlen < 1)
-    StandardError(21);
-  GetCommsRxDest(argv, argc, 6, rcvlen, &dest);
   I2C_Rcvlen = rcvlen;
   I2C_Sendlen = 0;
   // Receive the raw bytes into a temp buffer (the static I2C_Rcvbuf_* pointers are left NULL so
   // i2c_masterCommand fills only the supplied buffer), then distribute via PutCommsRxData.
   unsigned char *raw = GetTempMainMemory(rcvlen);
   unsigned int *buf = GetTempMainMemory(rcvlen * sizeof(unsigned int));
-  i2c_masterCommand(1, raw, 1); // Foreground - update mmI2Cvalue
+  I2CLong(raw);
   for (i = 0; i < rcvlen; i++)
     buf[i] = raw[i];
   PutCommsRxData(&dest, buf);
@@ -1608,24 +1615,24 @@ void i2c2Receive(unsigned char *p)
     error("I2C not open");
   addr = getinteger(argv[0]);
   i2c2_options = getint(argv[2], 0, 1);
-  I2C2_Status = 0;
+  rcvlen = getinteger(argv[4]);
+  if (rcvlen < 1)
+    StandardError(21);
+  GetCommsRxDest(argv, argc, 6, rcvlen, &dest);
+  I2C2_Status = 0; // (after the arguments: a FUNCTION in them can use the bus)
   if (i2c2_options & 0x01)
     I2C2_Status = I2C_Status_BusHold;
   I2C2_Addr = addr;
   I2C2_Rcvbuf_Float = NULL;
   I2C2_Rcvbuf_Int = NULL;
   I2C2_Rcvbuf_String = NULL;
-  rcvlen = getinteger(argv[4]);
-  if (rcvlen < 1)
-    StandardError(21);
-  GetCommsRxDest(argv, argc, 6, rcvlen, &dest);
   I2C2_Rcvlen = rcvlen;
   I2C2_Sendlen = 0;
   // Receive the raw bytes into a temp buffer (the static I2C2_Rcvbuf_* pointers are left NULL so
   // i2c2_masterCommand fills only the supplied buffer), then distribute via PutCommsRxData.
   unsigned char *raw = GetTempMainMemory(rcvlen);
   unsigned int *buf = GetTempMainMemory(rcvlen * sizeof(unsigned int));
-  i2c2_masterCommand(1, raw, 1); // Foreground - update mmI2Cvalue
+  I2C2Long(raw);
   for (i = 0; i < rcvlen; i++)
     buf[i] = raw[i];
   PutCommsRxData(&dest, buf);
@@ -2091,11 +2098,13 @@ void MIPS16 cmd_Classic(void)
   uint32_t id = 0;
   if ((tp = checkstring(cmdline, (unsigned char *)"OPEN")))
   {
-    getcsargs(&tp, 3);
+    getcsvaluesbut(&tp, 3, ARG_WORD(0));
     if (!(I2C0locked || I2C1locked))
       StandardError(44);
     if (classic1 || nunchuck1)
       StandardError(31);
+    char *interrupt = argc >= 1 ? (char *)GetIntAddress(argv[0]) : NULL; // (an error in them left it armed)
+    int mask = argc == 3 ? getint(argv[2], 0, 0b111111111111111) : 0b111111111111111;
     memset((void *)&nunstruct[0].x, 0, sizeof(nunstruct[0]));
     int retry = 5;
     int status;
@@ -2128,11 +2137,9 @@ void MIPS16 cmd_Classic(void)
     {
       if (nunInterruptc[0] == NULL)
         nunfoundc[0] = 0; // a press only counts while armed: not one from before or an earlier run
-      nunInterruptc[0] = (char *)GetIntAddress(argv[0]); // get the interrupt location
+      nunstruct[0].x1 = mask;
+      nunInterruptc[0] = interrupt;
       IntSignal();
-      nunstruct[0].x1 = 0b111111111111111;
-      if (argc == 3)
-        nunstruct[0].x1 = getint(argv[2], 0, 0b111111111111111);
     }
     classic1 = 1;
     while (classic1 == 1)
@@ -3250,6 +3257,8 @@ void MIPS16 cmd_camera(void)
     // If omitted, default to OV7670 for backward compatibility.
     unsigned char *ct;
     int gotkw = 0;
+    if (XCLK)
+      error("Camera already open"); // (before its type and size are changed)
     CameraType = CAM_OV7670;
     camera_address = ov7670_address;
     if ((ct = checkstring(tp, (unsigned char *)"OV2640")))
@@ -3278,7 +3287,7 @@ void MIPS16 cmd_camera(void)
       if (*tp == ',')
         tp++;
     }
-    getcsargs(&tp, 13);
+    getcsvaluesbut(&tp, 13, ARG_WORD(6));
     if (!(argc == 11 || argc == 13))
       SyntaxError();
     ;
@@ -3509,14 +3518,16 @@ void MIPS16 cmd_camera(void)
   }
   else if ((tp = checkstring(cmdline, (unsigned char *)"TEST")))
   {
+    getcsvalues(&tp, 1);
+    if (!XCLK)
+      error("Camera not open");
     if (CameraType != CAM_OV7670)
       error("TEST not supported on this camera");
-    getcsargs(&tp, 1);
     OV7670_test_pattern(getint(argv[0], 0, 3));
   }
   else if ((tp = checkstring(cmdline, (unsigned char *)"REGISTER")))
   {
-    getcsargs(&tp, 3);
+    getcsvalues(&tp, 3);
     if (!XCLK)
       error("Camera not open");
     int a, b, c;
@@ -3554,9 +3565,7 @@ void MIPS16 cmd_camera(void)
     int size = 0;
     unsigned char *cp = NULL;
     int totaldifference = 0, difference;
-    if (!XCLK)
-      error("Camera not open");
-    getcsargs(&tp, 9);
+    getcsvaluesbut(&tp, 9, ARG_LEAVE(0) | ARG_LEAVE(1));
     if (!(argc == 3 || argc == 5 || argc == 9))
       SyntaxError();
     ;
@@ -3656,11 +3665,11 @@ void MIPS16 cmd_camera(void)
   else if ((tp = checkstring(cmdline, (unsigned char *)"CAPTURE JPEG")))
   {
     // Capture a 640x480 JPEG using the OV2640's hardware JPEG engine and save it to a file.
+    getcsvaluesbut(&tp, 5, ARG_WORD(1) | ARG_WORD(2));
     if (!XCLK)
       error("Camera not open");
     if (CameraType != CAM_OV2640 && CameraType != CAM_OV5640)
       error("JPEG capture requires the OV2640 or OV5640");
-    getcsargs(&tp, 5);
     if (!(argc == 1 || argc == 3 || argc == 5))
       error("Filename [, resolution [, quality]] expected");
     // Optional 2nd arg: resolution keyword. jpegmax sizes the non-HDMI capture buffer;
@@ -3952,7 +3961,7 @@ void MIPS16 cmd_camera(void)
 #endif // rp2350 (CAMERA CAPTURE JPEG)
   else if ((tp = checkstring(cmdline, (unsigned char *)"CAPTURE")))
   {
-    getcsargs(&tp, 5);
+    getcsvalues(&tp, 5);
     int xs = 0, ys = 0;
     if (!XCLK)
       error("Camera not open");

@@ -174,7 +174,15 @@ struct sa_data
     int SaveNextData;
 };
 extern void SaveContext(void);
-extern void RestoreContext(bool keep);
+extern void SaveContextClear(void);
+extern void RestoreContext(int mode);
+#define CONTEXT_LOAD 0	// LOAD CONTEXT
+#define CONTEXT_KEEP 1	// LOAD CONTEXT KEEP
+#define CONTEXT_BACK 2	// the end of EDIT FILE
+#define CONTEXT_CHAIN 3 // the program CHAIN loaded gets the variables
+extern bool ContextOut;		   // EDIT FILE has the program's variables in the saved context
+extern void ContextTake(void); // from here,
+extern void ContextBack(void); // and they are put back: at its end, or after an error in it
 extern void do_end(bool ecmd);
 #ifdef USE_THREADS
 extern struct sa_data *datastore, datastore_main[MAXRESTORE];
@@ -182,6 +190,11 @@ extern struct sa_data *datastore, datastore_main[MAXRESTORE];
 extern struct sa_data datastore[MAXRESTORE];
 #define datastore_main datastore
 #endif
+extern void ForPush(void *var, int vartype, const unsigned char *forptr); // FOR's stack, before its values and after them
+extern void ForSettle(void);                                              // (cmd_for and Stream.c)
+extern unsigned char *const ForHalf;                                      // an entry whose values are not known: its forptr
+extern unsigned char *IfResume;                                           // the IF whose THEN statement an interrupt cut short
+#define STATICNAMELEN ((MAXVARLEN * 2) + 33) // STATIC's hidden name, with its bounds
 extern int restorepointer;
 extern unsigned short *frame, *outframe;
 extern bool framecursor;

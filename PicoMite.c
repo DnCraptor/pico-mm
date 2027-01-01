@@ -39,6 +39,7 @@ extern "C"
 #include "hardware/exception.h"
 #include "MMBasic_Includes.h"
 #include "Hardware_Includes.h"
+#include "TTF.h"
 #include "HDMI.h"
 #include "VGA.h"
 #include "WiFi.h"
@@ -1685,6 +1686,9 @@ int __not_in_flash_func(MMInkey)(void)
         int c, nbrchars = 0;
         char *tp;
         static int skip_console_lf = 0;
+#ifdef LOADER
+        int ttfont = filenbr == 0 ? TTFTyping(0) : 0; // (what is typed is in the prompt's font: TTF.c)
+#endif
 
 #ifdef MMBASIC_FM
         if (filenbr == 0 && fm_sanitize_next_console_input)
@@ -1756,12 +1760,18 @@ int __not_in_flash_func(MMInkey)(void)
                     tp = (char *)Option.F9key;
                 if (tp)
                 {
+                    if (nbrchars + strlen(tp) > MAXSTRLEN) // (after what is typed already: as a typed line)
+                        error("Line is too long");
                     strcpy(p, tp);
                     if (EchoOption)
                     {
                         MMPrintString(tp);
                         MMPrintString("\r\n");
                     }
+#ifdef LOADER
+                    if (ttfont)
+                        TTFTyping(ttfont);
+#endif
                     return;
                 }
             }
@@ -1836,6 +1846,10 @@ int __not_in_flash_func(MMInkey)(void)
                 error("Line is too long"); // stop collecting if maximum length
             *p++ = c;                      // save our char
         }
+#ifdef LOADER
+        if (ttfont)
+            TTFTyping(ttfont);
+#endif
         *p = 0;
     }
     // Insert a string into the lastcmd buffer
@@ -1860,7 +1874,21 @@ int __not_in_flash_func(MMInkey)(void)
             lastcmd[i] = 0;
     }
 
-    void MIPS16 EditInputLine(void)
+    /* The prompt again, with a line in inpbuf already (F5, a recalled line on a cleared screen). A number that
+      MM.PROMPT prints is made in inpbuf, and its INPUT and EVAL use it too: the line is kept meanwhile. */
+   static void MIPS16 __attribute__((noinline)) PromptAgain(void)
+    {
+        char line[STRINGSIZE];
+        if (FindSubFun((unsigned char *)"MM.PROMPT", 0) < 0)
+        {
+            MMPrintString("> ");
+            return;
+        }
+        strcpy(line, (char *)inpbuf);
+        ExecuteProgram((unsigned char *)"MM.PROMPT\0");
+        strcpy((char *)inpbuf, line);
+    }
+   void MIPS16 EditInputLine(void)
     {
         char *p;
         char buf[MAXKEYLEN + 3];
@@ -2241,18 +2269,9 @@ int __not_in_flash_func(MMInkey)(void)
                             ClearScreen(gui_bcolour);
                             CurrentX = CurrentY = 0;
                         }
-                        if (FindSubFun((unsigned char *)"MM.PROMPT", 0) >= 0)
-                        {
-                            ExecuteProgram((unsigned char *)"MM.PROMPT\0");
-                        }
-                        else
-                        {
-                            MMPrintString("> ");
-                        }
-#ifndef USBKEYBOARD
-                        // fflush(stdout);
-                        tud_cdc_write_flush();
-#endif
+                        PromptAgain();
+                        len = strlen((const char *)inpbuf);
+                        goto show_line; // (what was typed is still in the line: shown again)
                     }
                     break;
 
@@ -2302,16 +2321,8 @@ int __not_in_flash_func(MMInkey)(void)
                     {
                         ClearScreen(gui_bcolour);
                         CurrentX = CurrentY = 0;
-                        if (FindSubFun((unsigned char *)"MM.PROMPT", 0) >= 0)
-                        {
-                            SSPrintString("\r");
-                            ExecuteProgram((unsigned char *)"MM.PROMPT\0");
-                        }
-                        else
-                        {
-                            SSPrintString("\r");
-                            MMPrintString("> ");
-                        }
+                        SSPrintString("\r");
+                        PromptAgain();
                     }
                     else
                     {
@@ -2338,6 +2349,7 @@ int __not_in_flash_func(MMInkey)(void)
                         SSPrintString("\033[0J");
                     }
 
+                show_line:
                     CharIndex = len;
                     MMPrintString((char *)inpbuf);
                     if (CharIndex == l4 || CharIndex == l3 || CharIndex == l2)
@@ -2455,6 +2467,10 @@ int __not_in_flash_func(MMInkey)(void)
     // print a string to the console interfaces
     void MMPrintString(char *s)
     {
+#ifdef LOADER
+        if (TTFPrint(s, strlen(s)))
+            return;
+#endif
         while (*s)
         {
             if (s[1])
@@ -5022,9 +5038,24 @@ uint32_t testPSRAM(void)
             OptionErrorSkip = 0; // the prompt has no ON ERROR of the program's (issue 35)
             clearrepeat();
             ScrewUpTimer = 0;
+            // Where CONTINUE goes on: the program's place. Every command typed at the prompt comes here too, whose place is
+            // in the prompt's own line: it leaves the program's (PRINT a variable, then CONTINUE), but a line of EXECUTE's
+            // that stopped the program cannot go on
+            if ((nextstmt >= ProgMemory && nextstmt < ProgMemory + MAX_PROG_SIZE) ||
+                (LibPresent() && nextstmt >= LibMemory && nextstmt < LibMemory + MAX_PROG_SIZE))
+            {
+                ContinuePoint = nextstmt;
+                ContinueLocalIndex = g_LocalIndex; // and its level: a break in a SUB goes on in it (the prompt runs at 0)
+                ContinueLine = CurrentLinePtr;
+                ContinueProgram = ProgMemory;
+                for (int i = LiveCalls; i < gosubindex; i++)
+                    if (gosubstack[i] == NULL)
+                        ContinuePoint = NULL; // (in a FUNCTION: the statement that called it is gone, and the program ended)
+            }
+            else if (CurrentLinePtr)
+                ContinuePoint = NULL;
+            nextstmt = tknbuf; // (a CTRL-C at the prompt comes here with it)
             ProgMemory = (uint8_t *)flash_progmemory;
-            ContinuePoint = nextstmt; // in case the user wants to use the continue command
-            ContinueLocalIndex = g_LocalIndex; // and its level: a break in a SUB goes on in it (the prompt runs at 0)
 #ifdef USE_THREADS
             if (hadthreads)
                 ContinuePoint = NULL; // nor a program that had threads: their stacks have gone (as the CMM2's main.c)
@@ -5035,6 +5066,10 @@ uint32_t testPSRAM(void)
                    a later error must not free its argument block */
                 extern uint32_t DefinedSubFunMem;
                 DefinedSubFunMem = 0;
+#ifdef rp2350
+                extern bool defsubfun_static_in_use; // (and the block is free for the next call)
+                defsubfun_static_in_use = false;
+#endif
             }
             // Do NOT reset optionangle/useoptionangle here - this landing pad fires
             // after every prompt command, so resetting would cancel an OPTION ANGLE
@@ -5246,6 +5281,7 @@ uint32_t testPSRAM(void)
         }
         while (1)
         {
+            LoadedFontEnd(); // (LOAD FONT's font 8, if the prompt's own is 8: Draw.c)
 #ifdef MMBASIC_FM
             if (fm_program_launched_from_fm || fm_relaunch_status_valid)
             {
@@ -5323,6 +5359,7 @@ uint32_t testPSRAM(void)
             g_LocalIndex = 0;      // this should not be needed but it ensures that all space will be cleared
             ClearTempMemory();     // clear temp string space (might have been used by the prompt)
             CurrentLinePtr = NULL; // do not use the line number in error reporting
+            LiveFromHere();        // the calls of a program that stopped are not live: what they have may be erased
             if (MMCharPos > 1 && !edit_prompt_inline)
                 MMPrintString("\r\n"); // prompt should be on a new line
             {
@@ -5379,6 +5416,11 @@ uint32_t testPSRAM(void)
             }
             ErrorInPrompt = false;
             edit_f2_preserve_output = 0;
+            *inpbuf = 0; // (a number MM.PROMPT printed, or the PIN: the line begins empty)
+            EscapeOff = 0;
+#ifdef PICOMITEWEB
+            ExplicitOff = 0;
+#endif
             EditInputLine();
             // InsertLastcmd(inpbuf);                                  // save in case we want to edit it later
             if (!*inpbuf)

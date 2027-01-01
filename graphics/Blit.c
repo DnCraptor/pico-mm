@@ -1164,19 +1164,16 @@ int blitother(void)
         unsigned char *d = NULL;
         unsigned char *s = NULL;
         int blank = -1;
-        getcsargs(&p, 17);
+        getcsvaluesbut(&p, 17, ARG_WORD(1));
         if (!(argc == 15 || argc == 17))
             SyntaxError();
         ;
         int i = getint(argv[0], 1, MAXIMAGESLOTS);
         s = ImageSlotAddress(i); /* flash slot, or a RAM slot in PSRAM on the RP2350 */
         uint32_t *x = (uint32_t *)s;
-        HResS = x[0];
-        VResS = x[1];
-        if (HResS < 1 || HResS > 3840 || VResS < 1 || VResS > 2160)
+        int ws = x[0], hs = x[1]; // (set for blit121 after the arguments: a FUNCTION in them can BLIT)
+        if (ws < 1 || ws > 3840 || hs < 1 || hs > 2160)
             error("Invalid Image");
-        HResD = HRes;
-        VResD = VRes;
         s += 8;
         if (checkstring(argv[2], (unsigned char *)"L"))
             d = LayerBuf;
@@ -1207,10 +1204,14 @@ int blitother(void)
         y2 = getinteger(argv[10]);
         w = getinteger(argv[12]);
         h = getinteger(argv[14]);
-        if (x1 < 0 || y1 < 0 || x1 + w > HResS || y1 + h > VResS)
+        if (x1 < 0 || y1 < 0 || x1 + w > ws || y1 + h > hs)
             StandardError(21);
         if (argc == 17)
             blank = getint(argv[16], -1, 15);
+        HResS = ws;
+        VResS = hs;
+        HResD = HRes;
+        VResD = VRes;
 #ifdef PICOMITEVGA
         if (DISPLAY_TYPE == SCREENMODE1) // the image is written 4 bits a pixel; MODE 1's buffers are 1 bit a pixel
             error("Not available in mode 1");
@@ -1222,7 +1223,7 @@ int blitother(void)
     {
         int blank = -1;
         volatile unsigned char *s = NULL, *d = NULL;
-        getcsargs(&p, 17);
+        getcsvaluesbut(&p, 17, ARG_WORD(0) | ARG_WORD(1));
         if (argc < 15)
             SyntaxError();
         ;
@@ -1291,9 +1292,8 @@ void cmd_blit(void)
     if (p)
     {
         // get the command line arguments
-        getcsargs(&p, 11); // this MUST be the first executable line in the function
+        getcsvalues(&p, 11); // this MUST be the first executable line in the function
         s_ReadBMP state;
-        readstate = &state; // store the various variables for use in the callback
         state.img_x_offset = 0;
         state.img_y_offset = 0;
         if (*argv[0] == '#')
@@ -1343,6 +1343,7 @@ void cmd_blit(void)
         state.output_buffer = (uint8_t *)GetTempMainMemory(state.width * state.height * 3 + 4);
         memset(state.output_buffer, 0xFF, state.width * state.height * 3 + 4);
         linecallback = loadBMPlinecallback;
+        readstate = &state; // for the callback (after the arguments: a FUNCTION in them can load a BMP too)
         decodeBMP(0);
         FileClose(BMPfnbr);
         KeepTempMemory(state.output_buffer);
@@ -1354,12 +1355,12 @@ void cmd_blit(void)
 #ifndef PICOMITEVGA
     if ((p = checkstring(cmdline, (unsigned char *)"MERGE")))
     { // merge the layer onto the physical display
+        uint8_t colour = 0;
+        getcsvaluesbut(&p, 13, ARG_WORD(5));
         if (!LayerBuf)
             error("Layer not created");
         if (!FrameBuf)
             error("Framebuffer not created");
-        uint8_t colour = 0;
-        getcsargs(&p, 13);
         if (argc >= 1 && *argv[0])
         {
             colour = getint(argv[0], 0, 15);
@@ -1441,7 +1442,7 @@ void cmd_blit(void)
         int transparent = -1;
         int start_x, start_y, end_x, end_y;
 
-        getcsargs(&p, 21);
+        getcsvaluesbut(&p, 21, ARG_WORD(0) | ARG_WORD(1));
         if (!(argc == 19 || argc == 21))
             SyntaxError();
 
@@ -1667,7 +1668,7 @@ void cmd_blit(void)
     else if ((p = checkstring(cmdline, (unsigned char *)"WRITE")))
     {
         int mode = 0;
-        getcsargs(&p, 7);
+        getcsvalues(&p, 7);
         if (!(argc == 5 || argc == 7))
             SyntaxError();
         if (*argv[0] == '#')

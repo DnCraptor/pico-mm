@@ -46,7 +46,7 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF
 #include "pico/rand.h"
 #endif
 extern long long int llabs(long long int n);
-const char *overlaid_functions[] = {
+const char *const overlaid_functions[] = {
 	"MM.HRES",
 	"MM.VRES",
 	"MM.VER",
@@ -288,10 +288,10 @@ void fun_field(void)
 	if (!(argc == 3 || argc == 5 || argc == 7))
 		SyntaxError();
 	;
-	p = getstring(argv[0]);				  // the string containing the fields
+	p = getstringkept(argv, argc, 0);	  // the string containing the fields
 	fnbr = getint(argv[2], 1, MAXSTRLEN); // field nbr to return
 	if (argc > 3 && *argv[4])
-		delims = getstring(argv[4]); // delimiters for fields
+		delims = getstringkept(argv, argc, 4); // delimiters for fields
 	if (argc == 7)
 		quotes = getstring(argv[6]); // delimiters for quoted text
 	sret = GetTempStrMemory();		 // this will last for the life of the command
@@ -474,7 +474,6 @@ void fun_bin2str(void)
 	if (argc == 5 && !(checkstring(argv[4], (unsigned char *)"BIG")))
 		SyntaxError();
 	;
-	sret = GetTempStrMemory(); // this will last for the life of the command
 	if (checkstring(argv[0], (unsigned char *)"DOUBLE"))
 	{
 		len = 8;
@@ -545,6 +544,7 @@ void fun_bin2str(void)
 		;
 	}
 
+	sret = GetTempStrMemory(); // after the argument, which changes sret
 	for (j = 0; j < len; j++)
 		sret[j] = map.c[j];
 
@@ -578,15 +578,16 @@ void fun_abs(void)
 	unsigned char *s;
 	MMFLOAT f;
 	long long int i64;
+	int t = T_NOTYPE; // not T_INT: that converts a float to an integer, "Number too large" from 2^63
 
-	targ = T_NOTYPE; // not T_INT: that converts a float to an integer, "Number too large" from 2^63
-	evaluate(ep, &f, &i64, &s, &targ, false); // get the value and type of the argument
-	if (targ & T_STR)
+	evaluate(ep, &f, &i64, &s, &t, false); // get the value and type of the argument (not into targ: the
+	if (t & T_STR)						   // argument changes it, and evaluate() reads the type again)
 		StandardError(20);
-	if (targ & T_NBR)
+	if (t & T_NBR)
 		fret = fabs(f);
 	else
 		iret = FnAbsI(i64);
+	targ = t;
 }
 
 // ABS of an integer (Route B's RC_FN calls it too)
@@ -1059,6 +1060,12 @@ void fun_bin(void)
 	DoHexOctBin(2);
 }*/
 
+// FloatToInt64, once: with three callers here the compiler put a copy in each of them (400 bytes)
+static __attribute__((noinline)) long long int ToInt64(MMFLOAT x)
+{
+	return FloatToInt64(x);
+}
+
 // syntax:  nbr = INSTR([start,] string1, string2)
 //          find the position of string2 in string1 starting at start chars in string1
 // returns an integer
@@ -1075,15 +1082,14 @@ void fun_instr(void)
 	;
 	t = T_NOTYPE;
 	evaluate(argv[0], &f, &i64, &ss, &t, false); // get the value and type of the argument
-	if (t & T_NBR)
-	{
+	if (t & (T_NBR | T_INT))
+	{ // the value itself is used: evaluated again, INKEY$ or INPUT$(10, #1) there read twice
 		n = 2;
-		start = getint(argv[0], 0, 255) - 1;
-	}
-	else if (t & T_INT)
-	{
-		n = 2;
-		start = getint(argv[0], 0, 255) - 1;
+		if (t & T_NBR)
+			i64 = ToInt64(f);
+		if (i64 < 0 || i64 > 255)
+			error("~ is invalid (valid is ~ to ~)", i64, 0LL, 255LL);
+		start = i64 - 1;
 	}
 	else if (t & T_STR)
 	{
@@ -1094,7 +1100,7 @@ void fun_instr(void)
 	;
 	if (argc < (n == 2 ? 7 : 5))
 	{
-		s1 = getstring(argv[0 + n]);
+		s1 = argstringkept(n ? getstring(argv[2]) : ss, argv, argc, n);
 		s2 = getstring(argv[2 + n]);
 		targ = T_INT;
 		iret = StrInstr(s1, s2, start);
@@ -1112,11 +1118,10 @@ void fun_instr(void)
 		int64_t *tempi = NULL;
 		MMFLOAT *tempf = NULL;
 		char *s = GetTempMemory(STRINGSIZE), *p = GetTempMemory(STRINGSIZE);
-		strcpy(s, (char *)getCstring(argv[0 + n]));
-		int tmp = OptionEscape;
-		OptionEscape = 0;
-		strcpy(p, (char *)getCstring(argv[2 + n]));
-		OptionEscape = tmp;
+		Mstrcpy((unsigned char *)s, n ? getstring(argv[2]) : ss);
+		MtoC((unsigned char *)s);
+		Mstrcpy((unsigned char *)p, RawString(argv[2 + n]));
+		MtoC((unsigned char *)p);
 		if (argc == 5 + n)
 		{ // This is the passed variable to return the match length
 			int regex_vtype;
@@ -1171,7 +1176,7 @@ void fun_instr(void)
 // Truncate an expression to the next whole number less than or equal to the argument.
 long long int FnInt(MMFLOAT x)
 {
-	return FloatToInt64(floor(x)); // range-checked: a plain cast turned NaN, INF and 1e30 into 9223372036854775807
+	return ToInt64(floor(x)); // range-checked: a plain cast turned NaN, INF and 1e30 into 9223372036854775807
 }
 
 void fun_int(void)
@@ -1184,7 +1189,7 @@ void fun_int(void)
 // to the right of the decimal point.
 long long int FnFix(MMFLOAT x)
 {
-	return FloatToInt64(trunc(x)); // range-checked, as INT
+	return ToInt64(trunc(x)); // range-checked, as INT
 }
 
 void fun_fix(void)
@@ -1223,22 +1228,14 @@ void fun_log(void)
 void fun_mid(void)
 {
 	unsigned char *s;
-	int spos, nbr = 0;
+	int spos, nbr;
 	getcsargs(&ep, 5);
 
-	if (argc == 5)
-	{										 // we have MID$(s, n, m)
-		nbr = getint(argv[4], 0, MAXSTRLEN); // nbr of chars to return
-	}
-	else if (argc == 3)
-	{					 // we have MID$(s, n)
-		nbr = MAXSTRLEN; // default to all chars
-	}
-	else
+	if (argc != 3 && argc != 5)
 		StandardError(2);
-
-	s = getstring(argv[0]);				  // the string
-	spos = getint(argv[2], 1, MAXSTRLEN); // the mid position
+	s = getstringkept(argv, argc, 0);							   // the string
+	spos = getint(argv[2], 1, MAXSTRLEN);						   // the mid position
+	nbr = argc == 5 ? getint(argv[4], 0, MAXSTRLEN) : MAXSTRLEN; // nbr of chars to return: MID$(s, n) has all of them
 
 	sret = StrMid(GetTempStrMemory(), s, spos, nbr);
 	targ = T_STR;
@@ -1708,22 +1705,16 @@ void fun_schange(void)
 {
 	unsigned char *s;
 	getcsargs(&ep, 5);
-	if (*argv[0] == 'E')
+	if (*argv[0] == 'E' || *argv[0] == 'R')
 	{
 		if (argc != 5)
-			StandardError(2);
-		unsigned char *s = getstring(argv[2]);
+			StandardError(2); // (RIGHT$(s$) alone read an unset argv[4])
+		s = getstringkept(argv, argc, 2);
 		int nbr = getint(argv[4], 0, MAXSTRLEN);
-		fun_left(s, nbr);
-		return;
-	}
-	else if (*argv[0] == 'R')
-	{
-		if (argc != 5)
-			StandardError(2); // as E: RIGHT$(s$) alone read an unset argv[4]
-		unsigned char *s = getstring(argv[2]);
-		int nbr = getint(argv[4], 0, MAXSTRLEN);
-		fun_right(s, nbr);
+		if (*argv[0] == 'E')
+			fun_left(s, nbr);
+		else
+			fun_right(s, nbr);
 		return;
 	}
 	else

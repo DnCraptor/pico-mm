@@ -18,8 +18,10 @@ These have printed with it so far:
 | Epson Stylus Photo PX720WD | text and pictures; by LPR too; text on both sides with `-p escp2` |
 | Epson ET-7700 | text and pictures; by LPR and AirPrint too; both sides |
 | Epson Expression Home XP-3100 | text and pictures |
-| HP Color LaserJet Pro M252n | the test prints |
+| HP Color LaserJet Pro M252n | text and pictures: in colour by AirPrint, in black by PCL |
+| HP ENVY 6400 series | text and pictures, by AirPrint |
 | Canon PIXMA TS8351a | text and pictures, by AirPrint; both sides |
+| Lexmark C431adw | text and pictures in colour; both sides |
 
 You need a Colour Maximite 2 with V8 firmware and Wi-Fi, or a PicoMite that runs programs and has Wi-Fi (the PC3), with
 the network set by `OPTION WIFI`.
@@ -126,7 +128,7 @@ RUN "A:/printer/printer.app", "-w 100 photo.jpg"
 | `-l` | pictures are turned a quarter, so that a wide one fills the page |
 | `-b` | pictures are printed in black ink only |
 | `-o FILE` | the job is written to FILE and nothing is printed |
-| `-t TITLE` | the files are text, whatever is in them, with TITLE in the heading instead of the file's name |
+| `-t TITLE` | the files are text, whatever is in them, with TITLE in the heading instead of the file's name. One word, but with `LPT1:` it can have spaces |
 | `-q` | quiet: a message only if something is wrong |
 | `-h` | help |
 
@@ -172,6 +174,11 @@ CLOSE #1
   above.
 - Options go after the colon: `OPEN "LPT1:-d" FOR OUTPUT AS #1` prints on both sides of the paper.
 - The heading of each page has the program's name, or `MMBasic` if it is done at the prompt. `CHR$(12)` starts a new page.
+- A job with `LIST ALL` in it is headed with the name of the file listed, or of the program in memory if no file is given (the
+  first, if there are several). This needs firmware later than 8.00.00RC8 on a Colour Maximite 2, or than 8.00.00RC10 on a
+  PicoMite.
+- For another heading use `-t`: `OPEN "LPT1:-t My results" FOR OUTPUT AS #1`. All the words up to the next option are the title, and
+  its first 38 characters are printed. (Before printer.app 1.11 it ended at the first space.)
 - `CLOSE` waits until the printer has everything, and stops any sound that is playing. The rest of the program then goes on.
 - If it cannot be printed the reason is shown, `CLOSE` gives an error, and the text stays in `printout.txt`, beside
   `printer.app`.
@@ -235,7 +242,7 @@ RUN "A:/printer/printer.app", "-q -w 150 A:/screen.bmp"
 | Message | What to do |
 |---|---|
 | no Wi-Fi network is joined | set the network with `OPTION WIFI` |
-| no answer, or nothing there | the printer is off, asleep, or has another address: use `-a` again |
+| no answer, or nothing there | the printer is off, asleep, or has another address. Try once more, then switch the printer off and on: some lose the Wi-Fi in their sleep. If its address has changed, use `-a` again |
 | it is this computer's own address | give the printer's address, not the one that the computer says is its own when it joins the Wi-Fi |
 | refused | that address is not a printer that takes jobs that way, or it is busy. Try `ipp:` or `lpr:` before the address |
 | it takes only encrypted connections | see "A printer that has AirPrint" |

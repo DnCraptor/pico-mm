@@ -272,6 +272,19 @@ extern "C"
     makeargs(x, y, argbuf, argv, &argc, (unsigned char *)",")
 #endif
 
+/* The same for a command that holds something (a record, a buffer, a setting) while it works out its arguments: if a
+   FUNCTION is called in one, it and the values before it are worked out here, before the command has looked at anything
+   (ArgsFirst). getcsvaluesbut: which arguments are not values, ARG_LEAVE() of an array or a variable to be written and
+   ARG_WORD() of one that can be a word, such as OFF. */
+#define getcsvalues(x, y) getcsvaluesbut(x, y, 0)
+#define getcsvaluesbut(x, y, not) \
+    getcsargs(x, y);              \
+    ArgsFirst(argv, argc, not)
+#define ARG_LEAVE(n) (1u << (n)) // (0 the first, to 15)
+#define ARG_WORD(n) (0x10000u << (n))
+#define T_VALUE 0x10   // in an argument's text a value already worked out follows: a letter (Stream.h), or
+#define T_WORKEDOUT '!' // this, its type and the value itself (ArgsFirst)
+
     /* ============================================================================
      * Type definitions
      * ============================================================================ */
@@ -420,7 +433,7 @@ extern "C"
      * ============================================================================ */
     extern struct s_vartbl s_vartbl_val;
     void NameIndexForget(void);  // the heap has been wiped (InitHeap)
-    void NameIndexFree(void);    // SaveContext: kept out of the snapshot
+    void NameIndexFree(void);    // before RestoreContext puts back another heap
     void NameIndexRebuild(void); // RestoreContext has put back another heap
     /* A variable's record is reached through its number: VREC(i).  Every
        record is in a chunk of VARCHUNK records in the SRAM heap - in PSRAM
@@ -508,6 +521,30 @@ extern "C"
      * ============================================================================ */
     extern int g_OptionBase;
     extern unsigned char OptionExplicit, OptionEscape, OptionConsole;
+    extern uint64_t EscapeOff;
+#ifdef PICOMITEWEB
+    extern uint64_t ExplicitOff;
+#endif
+#define LEVELBIT (1ull << (g_LocalIndex & 63))
+    unsigned char *RawString(unsigned char *p);
+    /* is q in the variable that is to go; and what each has of the program's variables while its command goes on */
+    bool Kept(const volatile void *q);
+    void NoneKept(void);
+    const char *AnyKept(void), *KeptIn(int slot);
+    unsigned char *VarData(struct s_vartbl *r);
+    int VarAt(const void *p);
+    bool VarOwns(const void *p);
+    extern uint32_t ProgramStamp;
+    extern int maxlocalvars, maxglobalvars; // (OPTION LOCAL VARIABLES)
+    bool AudioKeeps(void), DmaKeeps(void);
+#ifdef GUICONTROLS
+    bool GuiKeeps(void);
+    void GuiListsForget(void);
+#endif
+#ifdef PICOMITEWEB
+    bool TCPClientKeeps(void);
+#endif
+    const char *ExtKeeps(void);
     extern bool OptionNoCheck;
     extern unsigned char DefaultType;
     extern int OptionErrorSkip;
@@ -582,6 +619,8 @@ extern "C"
 #endif
     extern unsigned char *ContinuePoint;
     extern int ContinueLocalIndex;
+    extern unsigned char *ContinueLine;
+    extern unsigned char *ContinueProgram;
     extern bool ProgramRunStarted; // RUN started a program (do_run): its running off the end is an implied END
     extern int ProgramChanged;
 
@@ -685,6 +724,7 @@ extern "C"
      * ============================================================================ */
     void InitBasic(void);
     void ClearVars(int level, bool all);
+    void ClearVarsOnly(bool all);
     void ClearStack(void);
     void ClearRuntime(bool all);
     void ClearProgram(bool psram);
@@ -771,6 +811,15 @@ long long int FloatToInt64(MMFLOAT x);
     int FunctionType(unsigned char *p);
     void cmd_localvars(unsigned char *p);
     int GetLocalVarHashSize(void);
+    void ArgsFirst(unsigned char **argv, int argc, unsigned int not);                                // the arguments' values, if one calls a FUNCTION (getcsvalues)
+    unsigned char *WorkedOut(unsigned char *p, MMFLOAT *fa, long long int *ia, unsigned char **sa, int *ta);
+    int CallsFunction(unsigned char *p, int o);                                                       // can the expression at p run a FUNCTION (o: E_END, or the operator before it)
+    unsigned char *StringKept(unsigned char *s, unsigned char *p, int o);                             // s, or a copy of it if so
+    unsigned char *getstringkept(unsigned char **argv, int argc, int i);                              // getstring(argv[i]), safe from FUNCTIONs in the arguments after it
+    unsigned char *argstringkept(unsigned char *s, unsigned char **argv, int argc, int i);            // the same when argv[i] has been evaluated: its string is s
+    void EraseAllowed(void);                                                                          // ERASE, REDIM, SAVE CONTEXT CLEAR, LOAD CONTEXT: an error in a FUNCTION
+    void LiveFromHere(void);                                                                          // the calls and locals there now are over (the prompt, MM.END)
+    extern int LiveCalls, LiveLocals;
     int IsGlobalData(void *data);   // a pointer kept past the statement must be to a global's data
     void RequireGlobal(void *data); // (the error when it is not)
     void LocalTopRestore(void); // P6 F2: the local stack's height after a context is restored
@@ -782,6 +831,7 @@ long long int FloatToInt64(MMFLOAT x);
      * Function declarations - Tokenization and execution
      * ============================================================================ */
     int tokenise(int console);
+    int LetNeeded(const unsigned char *p);
     void ExecuteProgram(unsigned char *);
     void AddProgramLine(int append);
     int GetCommandValue(unsigned char *n);
@@ -826,6 +876,7 @@ long long int FloatToInt64(MMFLOAT x);
     int Mstrcmp(const unsigned char *s1, const unsigned char *s2);
     unsigned char *getCstring(unsigned char *p);
     unsigned char *getFstring(unsigned char *p);
+    unsigned char *Fstring(unsigned char *s);
     char *fstrstr(const char *s1, const char *s2);
     void str_replace(char *target, const char *needle, const char *replacement, uint8_t ignore);
     extern int str_replace_toolong; // set by str_replace/STR_REPLACE when the result would not fit a line
@@ -896,6 +947,7 @@ int str_equal(const unsigned char *s1, const unsigned char *s2);
     void IfTableForget(void);                              // after InitHeap: the pointer is dangling
 #ifdef STRUCTENABLED
     void StructTableForget(void);                         // ditto for the TYPE definitions
+    void StructTableFree(void);
     void JsonArenaForget(void);                           // ditto for JSON$'s parse arena (WEB builds)
 #endif
     void IfTableFree(void);                                // free all entries

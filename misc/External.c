@@ -48,6 +48,9 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF
 #include "hardware/dma.h"
 #include <hardware/structs/ioqspi.h>
 #include <hardware/sync.h>
+#ifdef LOADER
+#include "Loader.h"
+#endif
 #define ANA_AVERAGE 10
 #define ANA_DISCARD 2
 
@@ -372,26 +375,35 @@ void writeIRclock(void)
 }
 #ifdef rp2350
 const uint8_t PINMAP[48] = {1, 2, 4, 5, 6, 7, 9, 10, 11, 12, 14, 15, 16, 17, 19, 20, 21, 22, 24, 25, 26, 27, 29, 41, 42, 43, 31, 32, 34, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62};
-int codemap(int pin)
+static bool codevalid(int pin)
 {
     /* The wireless builds' radio pins (OPTION CYW43 PINS) are refused later,
        as boot reserved, rather than here as invalid: they can be anywhere. */
-    if (pin > (rp2350a ? 29 : 47) || pin < 0)
-        error("Invalid GPIO");
-    return (int)PINMAP[pin];
+    return pin >= 0 && pin <= (rp2350a ? 29 : 47);
+}
+int codemap(int pin)
+{
+    if (codevalid(pin))
+        return (int)PINMAP[pin];
+    error("Invalid GPIO");
+    return 0; // (never: error() does not come back)
 }
 #else
 const uint8_t PINMAP[30] = {1, 2, 4, 5, 6, 7, 9, 10, 11, 12, 14, 15, 16, 17, 19, 20, 21, 22, 24, 25, 26, 27, 29, 41, 42, 43, 31, 32, 34, 44};
-int codemap(int pin)
+static bool codevalid(int pin)
 {
 #ifdef PICOMITEWEB
-    if (pin > 29 || pin < 0 || pin == 23 || pin == 24 || pin == 25 || pin == 29)
-        error("Invalid GPIO");
-#else
-    if (pin > 29 || pin < 0)
-        error("Invalid GPIO");
+    if (pin == 23 || pin == 24 || pin == 25 || pin == 29)
+        return false;
 #endif
-    return (int)PINMAP[pin];
+    return pin >= 0 && pin <= 29;
+}
+int codemap(int pin)
+{
+    if (codevalid(pin))
+        return (int)PINMAP[pin];
+    error("Invalid GPIO");
+    return 0; // (never: error() does not come back)
 }
 #endif
 int codecheck(unsigned char *line)
@@ -418,10 +430,6 @@ int codecheck(unsigned char *line)
         return 4;
     return 0;
 }
-// Last pin value computed by getpinarg, stored before validation.
-// Used by mm.info(PIN) to retrieve the raw pin number even if IsInvalidPin fires.
-int g_pinarg_result = 0;
-
 // Parse a pin argument that may use GPnn or physical pin notation.
 // Accepts a pointer to the argument text; returns the physical pin number.
 // Supports: literal GPn/GPnn, numeric literals, numeric variables/expressions,
@@ -429,14 +437,19 @@ int g_pinarg_result = 0;
 // Validates the result with IsInvalidPin() and throws StandardError(9) if invalid.
 int getpinarg(unsigned char *arg)
 {
+    return pinnumber(arg, true);
+}
+// The same without the check, for MM.INFO(PIN: a name or a string that is no pin gives 0 (an invalid pin's number)
+int pinnumber(unsigned char *arg, bool check)
+{
     int pin = 0;
-    g_pinarg_result = 0;
     skipspace(arg);
     // First check for unquoted literal GPn/GPnn (the outlier case that
     // evaluate cannot handle since GPn is not a valid expression)
     if (codecheck(arg) == 0)
     {
-        pin = codemap(getinteger(arg + 2));
+        pin = getinteger(arg + 2);
+        pin = check || codevalid(pin) ? codemap(pin) : 0;
     }
     else
     {
@@ -454,21 +467,23 @@ int getpinarg(unsigned char *arg)
         {
             // String result - extract C string and check for GPnn format
             int len = *s;
-            if (len < 3 || len > MAXVARLEN)
-                error("Invalid pin string");
             unsigned char temp[MAXVARLEN + 1];
+            if (len > MAXVARLEN)
+                len = 0;
             memcpy(temp, s + 1, len);
             temp[len] = 0;
-            if (codecheck(temp) == 0)
-                pin = codemap(atoi((char *)&temp[2]));
-            else
+            if (len >= 3 && codecheck(temp) == 0)
+            {
+                pin = atoi((char *)&temp[2]);
+                pin = check || codevalid(pin) ? codemap(pin) : 0;
+            }
+            else if (check)
                 error("Invalid pin string");
         }
         else
             error("Syntax");
     }
-    g_pinarg_result = pin;
-    if (IsInvalidPin(pin))
+    if (check && IsInvalidPin(pin))
         StandardError(9);
     return pin;
 }
@@ -481,9 +496,21 @@ void __not_in_flash_func(on_pwm_wrap_1)(void)
 
 #endif
 
+extern volatile int ConsoleTxBufHead;
+extern volatile int ConsoleTxBufTail;
 void SoftReset(int code)
 {
     _excep_code = code;
+    // The serial console's text first: up to 255 characters are waiting for the UART, which its interrupt sends (not in
+    // a fault, which may have come with interrupts off). At 115200 they take 22 ms, and CPU RESTART waited 10.
+    if (Option.SerialConsole && !__get_current_exception())
+    {
+        uint32_t start = time_us_32();
+        while (ConsoleTxBufTail != ConsoleTxBufHead && time_us_32() - start < 500000)
+        {
+        }
+        busy_wait_us(2500); // (and the last two, which are in the UART)
+    }
 #ifdef USBKEYBOARD
     USBenabled = false;
     // busy_wait_us, not uSec: on the WiFi builds uSec polls the network, and SoftReset ends the fault handler,
@@ -1607,7 +1634,7 @@ int64_t __not_in_flash_func(ExtInp)(int pin)
 void MIPS16 cmd_setpin(void)
 {
     int i, pin, pin2 = 0, pin3 = 0, value = -1, value2 = 0, value3 = 0, option = 0;
-    getcsargs(&cmdline, 7);
+    getcsvaluesbut(&cmdline, 7, ARG_WORD(1) | ARG_WORD(2) | ARG_WORD(3));
     if (argc % 2 == 0 || argc < 3)
         StandardError(2);
     pin = getpinarg(argv[0]);
@@ -2067,8 +2094,8 @@ process:
                 break;
         if (i >= NBRINTERRUPTS)
             error("Too many interrupts");
-        inttbl[i].pin = pin;
         inttbl[i].intp = (char *)GetIntAddress(argv[4]); // get the interrupt routine's location
+        inttbl[i].pin = pin;                             // (after it: an error in the name left the entry in use)
         IntPinArm(pin);                                  // watch its edges from here on
         inttbl[i].last = ExtInp(pin);                    // save the current pin value for the first test
         switch (value)
@@ -2418,6 +2445,7 @@ void fun_distance(void)
         echo = trig; // they are the same if it is a 3-pin device
     if (ExtCurrentConfig[trig] >= EXT_COM_RESERVED || ExtCurrentConfig[echo] >= EXT_COM_RESERVED)
         StandardErrorParam2(27, trig, trig);
+    targ = T_NBR;                      // (here, as the time-outs below return a number too)
     ExtCfg(echo, EXT_DIG_IN, CNPUSET); // setup the echo input
     PinSetBit(trig, LATCLR);           // trigger output must start low
     ExtCfg(trig, EXT_DIG_OUT, 0);      // setup the trigger output
@@ -2453,7 +2481,6 @@ void fun_distance(void)
     techo = readusclock();
     // we have the echo, convert the time to centimeters
     fret = FDiv((MMFLOAT)techo, 58.0); // 200 ticks per us, 58 us per cm
-    targ = T_NBR;
 }
 
 // this is invoked as a function (ie, x = port(10,8) )
@@ -2462,7 +2489,7 @@ void fun_port(void)
     int pin, nbr, i, code, pincode;
     uint64_t value = 0; // one bit a pin, up to 64
 
-    getcsargs(&ep, NBRPINS * 4);
+    getcsvalues(&ep, NBRPINS * 4);
     if ((argc & 0b11) != 0b11)
         SyntaxError();
     uint64_t pinstate = gpio_get_all64();
@@ -2505,7 +2532,7 @@ void MIPS16 cmd_pulse(void)
     int pin, i, x, y;
     MMFLOAT f;
 
-    getcsargs(&cmdline, 3);
+    getcsvalues(&cmdline, 3);
     if (argc != 3)
         SyntaxError();
     pin = getpinarg(argv[0]);
@@ -2580,7 +2607,7 @@ void MIPS16 cmd_oneshot(void)
         params = p;
     }
 
-    getcsargs(&params, 11);
+    getcsvaluesbut(&params, 11, ARG_WORD(1));
     if (!(argc == 9 || argc == 11))
         SyntaxError();
 
@@ -2597,6 +2624,10 @@ void MIPS16 cmd_oneshot(void)
         error("Trigger must be POSITIVE or NEGATIVE");
 
     trigger_pull_option = trigger_rising ? CNPDSET : CNPUSET;
+
+    int prepulse_us = getint(argv[6], 0, 0x7FFFFFFF); // (before anything is changed: an error left the pins reserved)
+    int pulse_us = getint(argv[8], 1, 0x7FFFFFFF);
+    int quiescent_us = (argc == 11) ? getint(argv[10], 0, 0x7FFFFFFF) : 0;
 
     if (!(ExtCurrentConfig[trigger_pin] == EXT_NOT_CONFIG || ExtCurrentConfig[trigger_pin] == EXT_DIG_IN || ExtCurrentConfig[trigger_pin] == EXT_INT_HI || ExtCurrentConfig[trigger_pin] == EXT_INT_LO || ExtCurrentConfig[trigger_pin] == EXT_INT_BOTH))
         error("Trigger pin %/| is in use", trigger_pin, trigger_pin);
@@ -2624,9 +2655,9 @@ void MIPS16 cmd_oneshot(void)
     oneshot_trigger_pin = trigger_pin;
     oneshot_output_pin = output_pin;
     oneshot_trigger_rising = trigger_rising;
-    oneshot_prepulse_us = getint(argv[6], 0, 0x7FFFFFFF);
-    oneshot_pulse_us = getint(argv[8], 1, 0x7FFFFFFF);
-    oneshot_quiescent_us = (argc == 11) ? getint(argv[10], 0, 0x7FFFFFFF) : 0;
+    oneshot_prepulse_us = prepulse_us;
+    oneshot_pulse_us = pulse_us;
+    oneshot_quiescent_us = quiescent_us;
     oneshot_retriggerable = retriggerable;
     oneshot_output_idle_level = gpio_get_out_level(PinDef[output_pin].GPno) ? 1 : 0;
     oneshot_ignored_triggers = 0;
@@ -2653,7 +2684,7 @@ void fun_pulsin(void)
     int pin, polarity;
     unsigned int t1, t2;
 
-    getcsargs(&ep, 7);
+    getcsvalues(&ep, 7);
     if ((argc & 1) != 1 || argc < 3)
         SyntaxError();
     pin = getpinarg(argv[0]);
@@ -2702,6 +2733,19 @@ void fun_pulsin(void)
 IR routines
 *****************************************************************************************************************************/
 
+static void MIPS16 IrClose(void)
+{
+    if (CallBackEnabled == 1)
+        gpio_set_irq_enabled_with_callback(PinDef[IRpin].GPno, GPIO_IRQ_EDGE_RISE | GPIO_IRQ_EDGE_FALL, false, &gpio_callback);
+    else
+        gpio_set_irq_enabled(PinDef[IRpin].GPno, GPIO_IRQ_EDGE_RISE | GPIO_IRQ_EDGE_FALL, false);
+    CallBackEnabled &= (~1);
+    ExtCfg(IRpin, EXT_NOT_CONFIG, 0);
+    IrState = IR_CLOSED; // (IR CLOSE left it, and the next IR said "Already open")
+    IrInterrupt = NULL;
+    IrGotMsg = false;
+}
+
 void MIPS16 cmd_ir(void)
 {
     unsigned char *p;
@@ -2710,13 +2754,7 @@ void MIPS16 cmd_ir(void)
     {
         if (IrState == IR_CLOSED)
             error("Not Open");
-        if (CallBackEnabled == 1)
-            gpio_set_irq_enabled_with_callback(PinDef[IRpin].GPno, GPIO_IRQ_EDGE_RISE | GPIO_IRQ_EDGE_FALL, false, &gpio_callback);
-        else
-            gpio_set_irq_enabled(PinDef[IRpin].GPno, GPIO_IRQ_EDGE_RISE | GPIO_IRQ_EDGE_FALL, false);
-        IrInterrupt = NULL;
-        CallBackEnabled &= (~1);
-        ExtCfg(IRpin, EXT_NOT_CONFIG, 0);
+        IrClose();
     }
     else if ((p = checkstring(cmdline, (unsigned char *)"SEND")))
     {
@@ -2748,40 +2786,27 @@ void MIPS16 cmd_ir(void)
             StandardError(31);
         if (argc % 2 == 0 || argc == 0)
             SyntaxError();
-        IrVarType = 0;
-        int ir_vtype;
-        {
-            void *v = findvar(argv[0], V_FIND);
-            RequireGlobal(v); // the timer interrupt writes through IrDev
-            IrDev = v;
-        }
-        if (VREC(g_VarIndex)->type & T_CONST)
-            StandardError(22);
-        ir_vtype = VREC(g_VarIndex)->type;
+        void *var[2];
+        char types = 0;
+        for (i = 0; i < 2; i++)
+        { // the variables of the device and of the command, and a bit for each that is a float
+            var[i] = findvar(argv[i * 2], V_FIND);
+            int ir_vtype = VREC(g_VarIndex)->type;
 #ifdef STRUCTENABLED
-        if (g_StructMemberType != 0)
-            ir_vtype = g_StructMemberType;
+            if (g_StructMemberType != 0)
+                ir_vtype = g_StructMemberType;
 #endif
-        if (ir_vtype & T_STR)
-            StandardError(6);
-        if (ir_vtype & T_NBR)
-            IrVarType |= 0b01;
-        {
-            void *v = findvar(argv[2], V_FIND);
-            RequireGlobal(v); // the timer interrupt writes through IrCmd
-            IrCmd = v;
+            RequireGlobal(var[i]); // the timer interrupt writes through it
+            if (VREC(g_VarIndex)->type & T_CONST)
+                StandardError(22);
+            if (ir_vtype & T_STR)
+                StandardError(6);
+            if (ir_vtype & T_NBR)
+                types |= 1 << i;
         }
-        if (VREC(g_VarIndex)->type & T_CONST)
-            StandardError(22);
-        ir_vtype = VREC(g_VarIndex)->type;
-#ifdef STRUCTENABLED
-        if (g_StructMemberType != 0)
-            ir_vtype = g_StructMemberType;
-#endif
-        if (ir_vtype & T_STR)
-            StandardError(6);
-        if (ir_vtype & T_NBR)
-            IrVarType |= 0b10;
+        IrDev = var[0];
+        IrCmd = var[1];
+        IrVarType = types;
         IntSignal();
         IrInterrupt = GetIntAddress(argv[4]); // get the interrupt location
         IrInit();
@@ -3375,7 +3400,7 @@ void MIPS16 cmd_Servo(void)
 {
     unsigned char *tp;
     MMFLOAT duty1 = -1.0, duty2 = -1.0;
-    getcsargs(&cmdline, 5);
+    getcsvaluesbut(&cmdline, 5, ARG_WORD(1));
     if (!(argc >= 3))
         SyntaxError();
     ;
@@ -3443,7 +3468,7 @@ void MIPS16 cmd_pwm(void)
     }
     int phase1 = 0, phase2 = 0;
     MMFLOAT duty1 = -1.0, duty2 = -1.0;
-    getcsargs(&cmdline, 11);
+    getcsvaluesbut(&cmdline, 11, ARG_WORD(1));
     if (!(argc >= 3))
         SyntaxError();
     ;
@@ -3519,120 +3544,100 @@ unsigned char *KeypadInterrupt = NULL;
 void KeypadClose(void);
 /*  @endcond */
 
+// the n pins of a device are taken for it, if every one of them is free (an error half way left the first ones reserved)
+static void MIPS16 TakePins(const uint8_t *pins, int n, int cfg, int option)
+{
+    int i, k;
+    for (i = 0; i < n; i++)
+    {
+        for (k = 0; k < i && pins[k] != pins[i]; k++)
+            ;
+        if (pins[i] && (k < i || ExtCurrentConfig[pins[i]] >= EXT_COM_RESERVED))
+            StandardErrorParam2(27, pins[i], pins[i]);
+    }
+    for (i = 0; i < n; i++)
+        if (pins[i])
+        {
+            ExtCfg(pins[i], cfg, option);
+            ExtCfg(pins[i], EXT_COM_RESERVED, 0);
+        }
+}
+
 void cmd_keypad(void)
 {
-    int i, j;
+    int i;
 
     if (checkstring(cmdline, (unsigned char *)"CLOSE"))
         KeypadClose();
     else
     {
-        getcsargs(&cmdline, 19);
+        getcsvaluesbut(&cmdline, 19, ARG_LEAVE(0) | ARG_LEAVE(1) | ARG_WORD(2));
+        unsigned char *interrupt;
+        MMFLOAT *var;
+        if (KeypadInterrupt != NULL)
+            StandardError(31);
 #ifdef rp2350
+        uint8_t pins[64] = {0};
         if (argc == 13)
         { // new format map%(c,r),variable,interrupt, startcolpin, nocols, startrowpin, norows
             MMFLOAT *a1float = NULL;
-#ifdef rp2350
             int dims[MAXDIM] = {0};
-#else
-            short dims[MAXDIM] = {0};
-#endif
-            KeypadInterrupt = GetIntAddress(argv[4]); // get the interrupt location
-            keypadrows = getint(argv[8], 1, 31);
-            keypadcols = getint(argv[12], 1, 31);
+            interrupt = GetIntAddress(argv[4]); // get the interrupt location
+            int nrows = getint(argv[8], 1, 31);
+            int ncols = getint(argv[12], 1, 31);
             parsefloatarray(argv[0], &a1float, 1, 2, dims, false, NULL);
-            if (!IsGlobalData(a1float))
-            { // read on every scan
-                keypadcols = keypadrows = 0;
-                RequireGlobal(a1float);
-            }
-            if (DimUpper(dims[0]) - g_OptionBase + 1 != keypadrows)
-            {
-                keypadcols = keypadrows = 0;
+            RequireGlobal(a1float); // read on every scan
+            if (DimUpper(dims[0]) - g_OptionBase + 1 != nrows)
                 error("Array row count mismatch");
-            }
-            if (DimUpper(dims[1]) - g_OptionBase + 1 != keypadcols)
-            {
-                keypadcols = keypadrows = 0;
+            if (DimUpper(dims[1]) - g_OptionBase + 1 != ncols)
                 error("Array column count mismatch");
-            }
-            KeypadVar = findvar(argv[2], V_FIND);
-            if (!IsGlobalData(KeypadVar))
-            { // written on every key
-                keypadcols = keypadrows = 0;
-                RequireGlobal(KeypadVar);
-            }
-            if (VREC(g_VarIndex)->type & T_CONST)
-            {
-                keypadcols = keypadrows = 0;
-                StandardError(22);
-            }
-            if (!(VREC(g_VarIndex)->type & T_NBR))
-            {
-                keypadcols = keypadrows = 0;
-                error("Integer variable required");
-            }
-            j = getpinarg(argv[6]);
-            int k = PinDef[j].GPno;
-            for (i = 0; i < keypadrows; i++)
-            {
-                j = PINMAP[k + i];
-                if (ExtCurrentConfig[j] >= EXT_COM_RESERVED)
-                    StandardErrorParam2(27, j, j);
-                ExtCfg(j, EXT_DIG_IN, ODCSET);
-                ExtCfg(j, EXT_COM_RESERVED, 0);
-                keypad_pins[i] = j;
-            }
-            j = getpinarg(argv[10]);
-            k = PinDef[j].GPno;
-            for (i = 0; i < keypadcols; i++)
-            {
-                j = PINMAP[k + i];
-                if (ExtCurrentConfig[j] >= EXT_COM_RESERVED)
-                    StandardErrorParam2(27, j, j);
-                ExtCfg(j, EXT_DIG_IN, ODCSET);
-                ExtCfg(j, EXT_COM_RESERVED, 0);
-                keypad_pins[i + keypadrows] = j;
-            }
-            PadLookup = a1float;
-            IntReady.poll |= INT_POLL_SCAN;
-        }
-        else
-        {
-            PadLookup = (MMFLOAT *)PadLookupDefault;
-            keypadcols = 4;
-            keypadrows = 4;
-#endif
-            if (argc % 2 == 0 || argc < 17)
-                SyntaxError();
-            if (KeypadInterrupt != NULL)
-                StandardError(31);
-            KeypadVar = findvar(argv[0], V_FIND);
-            RequireGlobal(KeypadVar); // written on every key
+            var = findvar(argv[2], V_FIND);
+            RequireGlobal(var); // written on every key
             if (VREC(g_VarIndex)->type & T_CONST)
                 StandardError(22);
             if (!(VREC(g_VarIndex)->type & T_NBR))
                 error("Floating point variable required");
-            IntReady.poll |= INT_POLL_SCAN;
-            KeypadInterrupt = GetIntAddress(argv[2]); // get the interrupt location
-            for (i = 0; i < 8; i++)
+            for (int j = 0, i = 0; i < nrows + ncols; i++)
             {
-                if (i == 7 && argc < 19)
-                {
-                    keypad_pins[i] = 0;
-                    break;
-                }
-                j = getpinarg(argv[(i + 2) * 2]);
-                if (ExtCurrentConfig[j] >= EXT_COM_RESERVED)
-                    StandardErrorParam2(27, j, j);
-                //            if(i < 4) {
-                ExtCfg(j, EXT_DIG_IN, ODCSET);
-                ExtCfg(j, EXT_COM_RESERVED, 0);
-                keypad_pins[i] = j;
+                if (i == 0 || i == nrows)
+                    j = PinDef[getpinarg(argv[i == 0 ? 6 : 10])].GPno;
+                if (j >= (int)sizeof(PINMAP))
+                    StandardError(9);
+                pins[i] = PINMAP[j++];
             }
-#ifdef rp2350
+            TakePins(pins, nrows + ncols, EXT_DIG_IN, ODCSET);
+            keypadrows = nrows;
+            keypadcols = ncols;
+            PadLookup = a1float;
         }
+        else
+#else
+        uint8_t pins[8] = {0};
 #endif
+        {
+            if (argc % 2 == 0 || argc < 17)
+                SyntaxError();
+            var = findvar(argv[0], V_FIND);
+            RequireGlobal(var); // written on every key
+            if (VREC(g_VarIndex)->type & T_CONST)
+                StandardError(22);
+            if (!(VREC(g_VarIndex)->type & T_NBR))
+                error("Floating point variable required");
+            interrupt = GetIntAddress(argv[2]); // get the interrupt location
+            for (i = 0; i < (argc < 19 ? 7 : 8); i++)
+                pins[i] = getpinarg(argv[(i + 2) * 2]);
+            TakePins(pins, 8, EXT_DIG_IN, ODCSET);
+#ifdef rp2350
+            PadLookup = (MMFLOAT *)PadLookupDefault;
+            keypadcols = 4;
+            keypadrows = 4;
+#endif
+        }
+        for (i = 0; i < (int)(sizeof(pins) / sizeof(pins[0])); i++)
+            keypad_pins[i] = pins[i];
+        KeypadVar = var;
+        KeypadInterrupt = interrupt;
+        IntReady.poll |= INT_POLL_SCAN;
     }
 }
 
@@ -3641,6 +3646,22 @@ void cmd_keypad(void)
  * The following section will be excluded from the documentation.
  */
 
+const char *MIPS16 ExtKeeps(void) // (Kept, MMBasic.c)
+{
+    if (KeypadInterrupt != NULL && Kept(KeypadVar))
+        return "KEYPAD";
+#ifdef rp2350
+    if (KeypadInterrupt != NULL && Kept(PadLookup))
+        return "KEYPAD";
+#endif
+    if (IrState != IR_CLOSED && (Kept(IrDev) || Kept(IrCmd)))
+        return "IR";
+    if (Kept(adcint1) || Kept(adcint2)) // (ADC RUN's: set until it is stopped)
+        return "ADC";
+    if (dmarunning && (Kept(a1float) || Kept(a2float) || Kept(a3float) || Kept(a4float)))
+        return "ADC";
+    return NULL;
+}
 void KeypadClose(void)
 {
     int i;
@@ -3877,19 +3898,16 @@ void MIPS16 cmd_lcd(void)
 
     if ((p = checkstring(cmdline, (unsigned char *)"INIT")))
     {
-        getcsargs(&p, 11);
+        getcsvalues(&p, 11);
         if (argc != 11)
             SyntaxError();
         if (*lcd_pins)
             StandardError(31);
+        uint8_t pins[6];
         for (i = 0; i < 6; i++)
-        {
-            lcd_pins[i] = getpinarg(argv[i * 2]);
-            if (ExtCurrentConfig[(int)lcd_pins[i]] >= EXT_COM_RESERVED)
-                StandardErrorParam2(27, lcd_pins[i], lcd_pins[i]);
-            ExtCfg(lcd_pins[i], EXT_DIG_OUT, 0);
-            ExtCfg(lcd_pins[i], EXT_COM_RESERVED, 0);
-        }
+            pins[i] = getpinarg(argv[i * 2]);
+        TakePins(pins, 6, EXT_DIG_OUT, 0);
+        memcpy(lcd_pins, pins, 6);
         LCD_Nibble(0b0011, 0, 5000);   // reset
         LCD_Nibble(0b0011, 0, 5000);   // reset
         LCD_Nibble(0b0011, 0, 5000);   // reset
@@ -3918,7 +3936,7 @@ void MIPS16 cmd_lcd(void)
     }
     else if ((p = checkstring(cmdline, (unsigned char *)"CMD")) || (p = checkstring(cmdline, (unsigned char *)"DATA")))
     { // send a command or data
-        getcsargs(&p, MAX_ARG_COUNT * 2);
+        getcsvalues(&p, MAX_ARG_COUNT * 2);
         for (i = 0; i < argc; i += 2)
         {
             j = getint(argv[i], 0, 255);
@@ -3930,7 +3948,7 @@ void MIPS16 cmd_lcd(void)
         const char linestart[4] = {0, 64, 20, 84};
         int center, pos;
 
-        getcsargs(&cmdline, 5);
+        getcsvaluesbut(&cmdline, 5, ARG_WORD(1));
         if (argc != 5)
             SyntaxError();
         i = getint(argv[0], 1, 4);
@@ -3988,6 +4006,8 @@ void LCD_Nibble(int Data, int Flag, int Wait_uSec)
 
 void LCD_Byte(int Data, int Flag, int Wait_uSec)
 {
+    if (!*lcd_pins)
+        error("Not open"); // (closed by a FUNCTION in the command's arguments)
     LCD_Nibble(Data / 16, Flag, 0);
     LCD_Nibble(Data, Flag, Wait_uSec);
 }
@@ -4062,6 +4082,8 @@ static void I2CLCD_Nibble(int data, int rs, int wait_us)
 // Send a full byte (as two nibbles) to the LCD
 static void I2CLCD_Byte(int data, int rs, int wait_us)
 {
+    if (!i2clcd_addr)
+        error("Not open"); // (closed by a FUNCTION in the command's arguments)
     I2CLCD_Nibble(data >> 4, rs, 0);         // High nibble first
     I2CLCD_Nibble(data & 0x0F, rs, wait_us); // Then low nibble
 }
@@ -4074,7 +4096,7 @@ void MIPS16 cmd_i2clcd(void)
     if ((p = checkstring(cmdline, (unsigned char *)"INIT")))
     {
         int addr;
-        getcsargs(&p, 3);
+        getcsvalues(&p, 3);
         if (argc < 1)
             SyntaxError();
 
@@ -4159,7 +4181,7 @@ void MIPS16 cmd_i2clcd(void)
     {
         // Send command(s) or data byte(s)
         int is_data = (mytoupper(*cmdline) == 'D');
-        getcsargs(&p, MAX_ARG_COUNT * 2);
+        getcsvalues(&p, MAX_ARG_COUNT * 2);
         for (i = 0; i < argc; i += 2)
         {
             j = getint(argv[i], 0, 255);
@@ -4169,7 +4191,7 @@ void MIPS16 cmd_i2clcd(void)
     else if ((p = checkstring(cmdline, (unsigned char *)"CURSOR")))
     {
         // Set cursor: I2CLCD CURSOR ON/OFF [, BLINK]
-        getcsargs(&p, 3);
+        getcsvaluesbut(&p, 3, ARG_WORD(0) | ARG_WORD(1));
         if (argc < 1)
             SyntaxError();
         int cursor_on = 0, blink_on = 0;
@@ -4195,7 +4217,7 @@ void MIPS16 cmd_i2clcd(void)
         // Define a custom character: I2CLCD CREATECHAR code, line0, line1, line2, line3, line4, line5, line6, line7
         // code is 0-7, lines are 8 bytes defining the 5x8 pixel pattern
         int code, k;
-        getcsargs(&p, 17);
+        getcsvalues(&p, 17);
         if (argc != 17)
             SyntaxError();
 
@@ -4222,7 +4244,7 @@ void MIPS16 cmd_i2clcd(void)
         const char linestart[4] = {0, 64, 20, 84};
         int center, pos;
 
-        getcsargs(&cmdline, 5);
+        getcsvaluesbut(&cmdline, 5, ARG_WORD(1));
         if (argc != 5)
             SyntaxError();
 
@@ -4338,7 +4360,7 @@ void MIPS16 cmd_DHT22(void)
     int dht11 = 0;
     MMFLOAT *temp, *humid;
 
-    getcsargs(&cmdline, 7);
+    getcsvaluesbut(&cmdline, 7, ARG_LEAVE(1) | ARG_LEAVE(2));
     if (!(argc == 5 || argc == 7))
         StandardError(2);
 
@@ -4695,7 +4717,7 @@ void cmd_WS2812(void)
     unsigned char *p;
     int i, j, bit, nbr = 0, colours = 3;
     int ticks_per_millisecond = ticks_per_second / 1000;
-    getcsargs(&cmdline, 7);
+    getcsvaluesbut(&cmdline, 7, ARG_WORD(0) | ARG_WORD(3));
     if (argc != 7)
         StandardError(2);
     p = argv[0];
@@ -5120,7 +5142,7 @@ void cmd_bitstream(void)
     MMFLOAT *a1float = NULL;
     int64_t *a1int = NULL;
     unsigned int *data;
-    getcsargs(&cmdline, 17); // Support up to 8 arguments for dual-pin mode
+    getcsvaluesbut(&cmdline, 17, ARG_LEAVE(2) | ARG_LEAVE(6)); // Support up to 8 arguments for dual-pin mode
 
     if (argc == 5 || argc == 7)
     {
@@ -5410,7 +5432,7 @@ void MIPS16 cmd_device(void)
     {
         int maxchars = 255;
         char *termchars = NULL;
-        getcsargs(&tp, 13);
+        getcsvaluesbut(&tp, 13, ARG_LEAVE(2) | ARG_LEAVE(4));
         if (argc < 9)
             StandardError(2);
         int pin = getpinarg(argv[0]);
@@ -5489,13 +5511,53 @@ void __not_in_flash_func(ADCint)()
 }
 /*  @endcond */
 
+// the pins of the ADC's channels, in their order
+static const uint8_t *adcpins(void)
+{
+    static const uint8_t a[4] = {31, 32, 34, 44}; // GP26 to GP29
+#ifdef rp2350
+    static const uint8_t b[4] = {55, 56, 57, 58}; // GP40 to GP43
+    if (!rp2350a)
+        return b;
+#endif
+    return a;
+}
+
+/* A DMA channel and the one that it chains to, and that chains back to it, are stopped. They are disabled first: stopped
+   while enabled, one can start the other again just after (RP2350-E5, all steppings), and the transfer after an endless
+   PIO DMA RX or TX often did not run. */
+void MIPS16 DMAPairStop(int a, int b)
+{
+    const uint32_t both = (1u << a) | (1u << b);
+    hw_clear_bits(&dma_hw->ch[a].al1_ctrl, DMA_CH0_CTRL_TRIG_EN_BITS);
+    hw_clear_bits(&dma_hw->ch[b].al1_ctrl, DMA_CH0_CTRL_TRIG_EN_BITS);
+    dma_hw->abort = both;
+    dma_channel_abort(a);
+    dma_channel_abort(b);
+    dma_hw->intr = both; // (a stop can leave their interrupt pending)
+}
+// what ADC RUN or a START has going ends, and its arrays are its no more
+void MIPS16 ADCStop(void)
+{
+    if (!dmarunning && adcint1 == NULL)
+        return;
+    irq_set_enabled(DMA_IRQ_1, false);
+    DMAPairStop(ADC_dma_chan, ADC_dma_chan2);
+    adc_run(false);
+    adc_fifo_drain();
+    if (dmarunning)
+        FreeMemory((void *)ADCbuffer); // (START's samples, which nothing will take now)
+    dmarunning = false;
+    ADCDualBuffering = false;
+    adcint = adcint1 = adcint2 = NULL;
+}
 void MIPS16 cmd_adc(void)
 {
     unsigned char *tp;
     tp = checkstring(cmdline, (unsigned char *)"OPEN");
     if (tp)
     {
-        getcsargs(&tp, 5);
+        getcsvaluesbut(&tp, 5, ARG_WORD(2));
         if (ADCopen)
             StandardError(31);
         if (!(argc == 3 || argc == 5))
@@ -5510,114 +5572,24 @@ void MIPS16 cmd_adc(void)
         int nbr = getint(argv[2], 1, 3); // number of ADC channels
 #endif
 #endif
-        frequency = (float)getnumber(argv[0]) * nbr;
-        if (frequency < ADC_CLK_SPEED / 65536.0 / 96.0 || frequency > ADC_CLK_SPEED / 96.0)
+        float newfrequency = (float)getnumber(argv[0]) * nbr;
+        if (newfrequency < ADC_CLK_SPEED / 65536.0 / 96.0 || newfrequency > ADC_CLK_SPEED / 96.0)
             error("Invalid frequency");
-#ifdef rp2350
-        if (rp2350a)
+        char *interrupt = argc == 5 ? (char *)GetIntAddress(argv[4]) : NULL;
+        const uint8_t *pins = adcpins();
+        for (int i = 0; i < nbr; i++) // (all of them before the first is taken: an error left it reserved)
+            if (!(ExtCurrentConfig[pins[i]] == EXT_ANA_IN || ExtCurrentConfig[pins[i]] == EXT_NOT_CONFIG))
+                StandardErrorParamS(42, (char *)PinDef[pins[i]].pinname);
+        for (int i = 0; i < nbr; i++)
         {
-            if (!(ExtCurrentConfig[31] == EXT_ANA_IN || ExtCurrentConfig[31] == EXT_NOT_CONFIG))
-                StandardErrorParamS(42, "GP26");
-            if (ExtCurrentConfig[31] == EXT_NOT_CONFIG)
-                ExtCfg(31, EXT_ANA_IN, 0);
-            ExtCfg(31, EXT_COM_RESERVED, 0);
-            if (nbr >= 2)
-            {
-                if (!(ExtCurrentConfig[32] == EXT_ANA_IN || ExtCurrentConfig[32] == EXT_NOT_CONFIG))
-                    StandardErrorParamS(42, "GP27");
-                if (ExtCurrentConfig[32] == EXT_NOT_CONFIG)
-                    ExtCfg(32, EXT_ANA_IN, 0);
-                ExtCfg(32, EXT_COM_RESERVED, 0);
-            }
-            if (nbr >= 3)
-            {
-                if (!(ExtCurrentConfig[34] == EXT_ANA_IN || ExtCurrentConfig[34] == EXT_NOT_CONFIG))
-                    StandardErrorParamS(42, "GP28");
-                if (ExtCurrentConfig[34] == EXT_NOT_CONFIG)
-                    ExtCfg(34, EXT_ANA_IN, 0);
-                ExtCfg(34, EXT_COM_RESERVED, 0);
-            }
-            if (nbr >= 4)
-            {
-                if (!(ExtCurrentConfig[44] == EXT_ANA_IN || ExtCurrentConfig[44] == EXT_NOT_CONFIG))
-                    StandardErrorParamS(42, "GP29");
-                if (ExtCurrentConfig[44] == EXT_NOT_CONFIG)
-                    ExtCfg(44, EXT_ANA_IN, 0);
-                ExtCfg(44, EXT_COM_RESERVED, 0);
-            }
+            if (ExtCurrentConfig[pins[i]] == EXT_NOT_CONFIG)
+                ExtCfg(pins[i], EXT_ANA_IN, 0);
+            ExtCfg(pins[i], EXT_COM_RESERVED, 0);
         }
-        else
-        {
-            if (!(ExtCurrentConfig[55] == EXT_ANA_IN || ExtCurrentConfig[55] == EXT_NOT_CONFIG))
-                StandardErrorParamS(42, "GP40");
-            if (ExtCurrentConfig[55] == EXT_NOT_CONFIG)
-                ExtCfg(55, EXT_ANA_IN, 0);
-            ExtCfg(55, EXT_COM_RESERVED, 0);
-            if (nbr >= 2)
-            {
-                if (!(ExtCurrentConfig[56] == EXT_ANA_IN || ExtCurrentConfig[56] == EXT_NOT_CONFIG))
-                    StandardErrorParamS(42, "GP41");
-                if (ExtCurrentConfig[56] == EXT_NOT_CONFIG)
-                    ExtCfg(56, EXT_ANA_IN, 0);
-                ExtCfg(56, EXT_COM_RESERVED, 0);
-            }
-            if (nbr >= 3)
-            {
-                if (!(ExtCurrentConfig[57] == EXT_ANA_IN || ExtCurrentConfig[57] == EXT_NOT_CONFIG))
-                    StandardErrorParamS(42, "GP42");
-                if (ExtCurrentConfig[57] == EXT_NOT_CONFIG)
-                    ExtCfg(57, EXT_ANA_IN, 0);
-                ExtCfg(57, EXT_COM_RESERVED, 0);
-            }
-            if (nbr >= 4)
-            {
-                if (!(ExtCurrentConfig[58] == EXT_ANA_IN || ExtCurrentConfig[58] == EXT_NOT_CONFIG))
-                    StandardErrorParamS(42, "GP43");
-                if (ExtCurrentConfig[58] == EXT_NOT_CONFIG)
-                    ExtCfg(58, EXT_ANA_IN, 0);
-                ExtCfg(58, EXT_COM_RESERVED, 0);
-            }
-        }
-#else
-        if (!(ExtCurrentConfig[31] == EXT_ANA_IN || ExtCurrentConfig[31] == EXT_NOT_CONFIG))
-            StandardErrorParamS(42, "GP26");
-        if (ExtCurrentConfig[31] == EXT_NOT_CONFIG)
-            ExtCfg(31, EXT_ANA_IN, 0);
-        ExtCfg(31, EXT_COM_RESERVED, 0);
-        if (nbr >= 2)
-        {
-            if (!(ExtCurrentConfig[32] == EXT_ANA_IN || ExtCurrentConfig[32] == EXT_NOT_CONFIG))
-                StandardErrorParamS(42, "GP27");
-            if (ExtCurrentConfig[32] == EXT_NOT_CONFIG)
-                ExtCfg(32, EXT_ANA_IN, 0);
-            ExtCfg(32, EXT_COM_RESERVED, 0);
-        }
-        if (nbr >= 3)
-        {
-            if (!(ExtCurrentConfig[34] == EXT_ANA_IN || ExtCurrentConfig[34] == EXT_NOT_CONFIG))
-                StandardErrorParamS(42, "GP28");
-            if (ExtCurrentConfig[34] == EXT_NOT_CONFIG)
-                ExtCfg(34, EXT_ANA_IN, 0);
-            ExtCfg(34, EXT_COM_RESERVED, 0);
-        }
-#ifndef PICOMITEWEB
-        if (nbr >= 4)
-        {
-            if (!(ExtCurrentConfig[44] == EXT_ANA_IN || ExtCurrentConfig[44] == EXT_NOT_CONFIG))
-                StandardErrorParamS(42, "GP29");
-            if (ExtCurrentConfig[44] == EXT_NOT_CONFIG)
-                ExtCfg(44, EXT_ANA_IN, 0);
-            ExtCfg(44, EXT_COM_RESERVED, 0);
-        }
-#endif
-#endif
-        if (argc == 5)
-        {
+        frequency = newfrequency;
+        ADCInterrupt = interrupt;
+        if (interrupt)
             IntReady.poll |= INT_POLL_SCAN;
-            ADCInterrupt = (char *)GetIntAddress(argv[4]); // get the interrupt location
-        }
-        else
-            ADCInterrupt = NULL;
         ADCopen = nbr;
         return;
     }
@@ -5629,10 +5601,7 @@ void MIPS16 cmd_adc(void)
             error("ADC not open");
         if (!(argc == 3))
             StandardError(2);
-        ADCmax = 0;
-        ADCpos = 0;
-        adcint1 = adcint2 = NULL;
-        int64_t *adcval = NULL;
+        int64_t *adcval = NULL, *adcval2 = NULL;
 #ifdef rp2350
         int dims[MAXDIM] = {0};
 #else
@@ -5640,14 +5609,15 @@ void MIPS16 cmd_adc(void)
 #endif
         int card1 = parseintegerarray(argv[0], &adcval, 1, 1, dims, true, NULL);
         RequireGlobal(adcval); // filled by DMA in the background
+        int card2 = parseintegerarray(argv[2], &adcval2, 2, 1, dims, true, NULL);
+        RequireGlobal(adcval2);
+        if (card1 != card2)
+            error("Array size mismatch %,%", card1, card2);
+        ADCStop();
+        ADCpos = 0;
         adcint1 = (uint8_t *)adcval;
-        adcval = NULL;
-        ADCmax = parseintegerarray(argv[2], &adcval, 2, 1, dims, true, NULL);
-        RequireGlobal(adcval);
-        adcint2 = (uint8_t *)adcval;
-        if (card1 != ADCmax)
-            error("Array size mismatch %,%", card1, ADCmax);
-        ADCmax *= 8;
+        adcint2 = (uint8_t *)adcval2;
+        ADCmax = card2 * 8;
         dma_channel_cleanup(ADC_dma_chan);
         dma_channel_cleanup(ADC_dma_chan2);
         adc_init();
@@ -5707,7 +5677,7 @@ void MIPS16 cmd_adc(void)
     tp = checkstring(cmdline, (unsigned char *)"FREQUENCY");
     if (tp)
     {
-        getcsargs(&tp, 1);
+        getcsvalues(&tp, 1);
         if (!ADCopen)
             error("Not open");
         float localfrequency = (float)getnumber(argv[0]) * ADCopen;
@@ -5719,81 +5689,49 @@ void MIPS16 cmd_adc(void)
     tp = checkstring(cmdline, (unsigned char *)"START");
     if (tp)
     {
-        getcsargs(&tp, 23);
+        getcsvaluesbut(&tp, 23, ARG_LEAVE(0) | ARG_LEAVE(1) | ARG_LEAVE(2) | ARG_LEAVE(3));
         if (!ADCopen)
             error("ADC not open");
         if (!(argc >= 1))
             StandardError(2);
-        a1float = NULL;
-        a2float = NULL;
-        a3float = NULL;
-        a4float = NULL;
-        ADCmax = 0;
-        ADCpos = 0;
-        int card;
-        MMFLOAT top;
+        // (a START with an interrupt can still be sampling: nothing it uses is changed until the arguments are right)
+        MMFLOAT *to[4] = {NULL, NULL, NULL, NULL}, scale[4], bottom[4];
+        int n = 0;
         for (int i = 0; i < 4; i++)
         {
-            ADCscale[i] = VCC / 4095.0;
-            ADCbottom[i] = 0;
-        }
-        ADCmax = parsefloatarray(argv[0], (MMFLOAT **)&a1float, 1, 1, NULL, true, NULL);
-        if (ADCInterrupt)
-            RequireGlobal((void *)a1float); // filled after the command returns
-        if (argc >= 3 && *argv[2])
-        {
-            if (ADCopen < 2)
-                error("Second channel not open");
-            card = parsefloatarray(argv[2], (MMFLOAT **)&a2float, 2, 1, NULL, true, NULL);
+            static const char *const nth[] = {"Second", "Third", "Fourth"};
+            scale[i] = VCC / 4095.0;
+            bottom[i] = 0;
+            if (i && !(argc >= i * 2 + 1 && *argv[i * 2]))
+                continue;
+            if (ADCopen < i + 1)
+                error("$ channel not open", nth[i - 1]);
+            int card = parsefloatarray(argv[i * 2], &to[i], i + 1, 1, NULL, true, NULL);
             if (ADCInterrupt)
-                RequireGlobal((void *)a2float);
-            if (card != ADCmax)
+                RequireGlobal((void *)to[i]); // filled after the command returns
+            if (i == 0)
+                n = card;
+            else if (card != n)
                 StandardError(16);
         }
-        if (argc >= 5 && *argv[4])
-        {
-            if (ADCopen < 3)
-                error("Third channel not open");
-            card = parsefloatarray(argv[4], (MMFLOAT **)&a3float, 3, 1, NULL, true, NULL);
-            if (ADCInterrupt)
-                RequireGlobal((void *)a3float);
-            if (card != ADCmax)
-                StandardError(16);
-        }
-        if (argc >= 7 && *argv[6])
-        {
-            if (ADCopen < 4)
-                error("Fourth channel not open");
-            card = parsefloatarray(argv[6], (MMFLOAT **)&a4float, 4, 1, NULL, true, NULL);
-            if (ADCInterrupt)
-                RequireGlobal((void *)a4float);
-            if (card != ADCmax)
-                StandardError(16);
-        }
-        if (argc >= 11)
-        {
-            ADCbottom[0] = getnumber(argv[8]);
-            top = getnumber(argv[10]);
-            ADCscale[0] = (top - ADCbottom[0]) / 4095.0;
-        }
-        if (argc >= 15)
-        {
-            ADCbottom[1] = getnumber(argv[12]);
-            top = getnumber(argv[14]);
-            ADCscale[1] = (top - ADCbottom[1]) / 4095.0;
-        }
-        if (argc >= 19)
-        {
-            ADCbottom[2] = getnumber(argv[16]);
-            top = getnumber(argv[18]);
-            ADCscale[2] = (top - ADCbottom[2]) / 4095.0;
-        }
-        if (argc >= 23)
-        {
-            ADCbottom[3] = getnumber(argv[20]);
-            top = getnumber(argv[22]);
-            ADCscale[3] = (top - ADCbottom[3]) / 4095.0;
-        }
+        for (int i = 0; i < 4; i++)
+            if (argc >= i * 4 + 11)
+            {
+                bottom[i] = getnumber(argv[i * 4 + 8]);
+                scale[i] = (getnumber(argv[i * 4 + 10]) - bottom[i]) / 4095.0;
+            }
+        for (int i = 0; i < ADCopen; i++) // (a channel with no array: its samples were written to address 0)
+            if (to[i] == NULL)
+                StandardError(2);
+        ADCStop();
+        a1float = to[0];
+        a2float = to[1];
+        a3float = to[2];
+        a4float = to[3];
+        memcpy(ADCscale, scale, sizeof(ADCscale));
+        memcpy(ADCbottom, bottom, sizeof(ADCbottom));
+        ADCmax = n;
+        ADCpos = 0;
         ADCbuffer = GetMemory((ADCmax)*ADCopen * 2);
         adc_init();
         adc_set_round_robin(ADCopen == 1 ? 1 : ADCopen == 2 ? 3
@@ -5829,6 +5767,7 @@ void MIPS16 cmd_adc(void)
 
         // Once DMA finishes, stop any new conversions from starting, and clean up
         // the FIFO in case the ADC was still mid-conversion.
+        dmarunning = true; // (its arrays are in use, by ERASE of another thread too)
         if (!ADCInterrupt)
         {
             while (dma_channel_is_busy(ADC_dma_chan))
@@ -5838,6 +5777,8 @@ void MIPS16 cmd_adc(void)
                 else
 #endif
                 tight_loop_contents();
+            if (!dmarunning)
+                return; // (another thread's ADC CLOSE)
             __compiler_memory_barrier();
             adc_run(false);
             adc_fifo_drain();
@@ -5856,15 +5797,13 @@ void MIPS16 cmd_adc(void)
                         *a4float++ = (MMFLOAT)ADCbuffer[k++] * ADCscale[3] + ADCbottom[3];
                 }
             }
+            dmarunning = false;
             FreeMemory((void *)ADCbuffer);
             adc_init();
             last_adc = 99;
         }
         else
-        {
-            dmarunning = true;
             IntReady.poll |= INT_POLL_SCAN; // the end of the DMA is polled by the interrupt scan
-        }
         return;
     }
     tp = checkstring(cmdline, (unsigned char *)"CLOSE");
@@ -5872,46 +5811,12 @@ void MIPS16 cmd_adc(void)
     {
         if (!ADCopen)
             error("Not open");
-        irq_set_enabled(DMA_IRQ_1, false);
-        dma_hw->abort = ((1u << ADC_dma_chan2) | (1u << ADC_dma_chan));
-        dma_channel_abort(ADC_dma_chan);
-        dma_channel_abort(ADC_dma_chan2);
+        ADCStop();
         adc_set_round_robin(0);
         SetADCFreq(500000);
-#ifdef rp2350
-        if (rp2350a)
-        {
-            ExtCfg(31, EXT_NOT_CONFIG, 0);
-            if (ADCopen >= 2)
-                ExtCfg(32, EXT_NOT_CONFIG, 0);
-            if (ADCopen >= 3)
-                ExtCfg(34, EXT_NOT_CONFIG, 0);
-            if (ADCopen >= 4)
-                ExtCfg(44, EXT_NOT_CONFIG, 0);
-        }
-        else
-        {
-            ExtCfg(55, EXT_NOT_CONFIG, 0);
-            if (ADCopen >= 2)
-                ExtCfg(56, EXT_NOT_CONFIG, 0);
-            if (ADCopen >= 3)
-                ExtCfg(57, EXT_NOT_CONFIG, 0);
-            if (ADCopen >= 4)
-                ExtCfg(58, EXT_NOT_CONFIG, 0);
-        }
-#else
-        ExtCfg(31, EXT_NOT_CONFIG, 0);
-        if (ADCopen >= 2)
-            ExtCfg(32, EXT_NOT_CONFIG, 0);
-        if (ADCopen >= 3)
-            ExtCfg(34, EXT_NOT_CONFIG, 0);
-        if (ADCopen >= 4)
-            ExtCfg(44, EXT_NOT_CONFIG, 0);
-#endif
+        for (int i = 0; i < ADCopen; i++)
+            ExtCfg(adcpins()[i], EXT_NOT_CONFIG, 0);
         ADCopen = 0;
-        adcint = adcint1 = adcint2 = NULL;
-        ADCDualBuffering = false;
-        dmarunning = false;
         last_adc = 99;
         adc_init();
         return;
@@ -5944,17 +5849,7 @@ void SetADCFreq(float frequency)
 void MIPS16 UserInterruptsOff(void)
 {
     if (IrInterrupt != NULL)
-    {
-        if (CallBackEnabled == 1)
-            gpio_set_irq_enabled_with_callback(PinDef[IRpin].GPno, GPIO_IRQ_EDGE_RISE | GPIO_IRQ_EDGE_FALL, false, &gpio_callback);
-        else
-            gpio_set_irq_enabled(PinDef[IRpin].GPno, GPIO_IRQ_EDGE_RISE | GPIO_IRQ_EDGE_FALL, false);
-        CallBackEnabled &= (~1);
-        ExtCfg(IRpin, EXT_NOT_CONFIG, 0);
-        IrState = IR_CLOSED;
-        IrInterrupt = NULL;
-        IrGotMsg = false;
-    }
+        IrClose();
     KeypadClose();
 }
 
@@ -6314,32 +6209,21 @@ void MIPS16 ClearExternalIO(void)
     DMAinterruptRX = NULL;
     DMAinterruptTX = NULL;
     WAVInterrupt = NULL;
+#ifdef LOADER
+    TTSNoneDue();
+#endif
     /* Resident DMA targets newlib-backed resident state. BASIC heap reset
      * must not abort its data/reload channels; nonresident DMA remains RUN
      * scoped and is stopped as before. */
-    if (!pm_resident_dma_owned(0)) {
-        dma_hw->abort = ((1u << dma_rx_chan2) | (1u << dma_rx_chan));
-        if (dma_channel_is_busy(dma_rx_chan))
-            dma_channel_abort(dma_rx_chan);
-        if (dma_channel_is_busy(dma_rx_chan2))
-            dma_channel_abort(dma_rx_chan2);
-    }
+    if (!pm_resident_dma_owned(0))
+        DMAPairStop(dma_rx_chan, dma_rx_chan2);
     //    dma_channel_cleanup(dma_rx_chan);
     //    dma_channel_cleanup(dma_rx_chan2);
-    if (!pm_resident_dma_owned(1)) {
-        dma_hw->abort = ((1u << dma_tx_chan2) | (1u << dma_tx_chan));
-        if (dma_channel_is_busy(dma_tx_chan))
-            dma_channel_abort(dma_tx_chan);
-        if (dma_channel_is_busy(dma_tx_chan2))
-            dma_channel_abort(dma_tx_chan2);
-    }
+    if (!pm_resident_dma_owned(1))
+        DMAPairStop(dma_tx_chan, dma_tx_chan2);
     //    dma_channel_cleanup(dma_tx_chan);
     //    dma_channel_cleanup(dma_tx_chan2);
-    dma_hw->abort = ((1u << ADC_dma_chan2) | (1u << ADC_dma_chan));
-    if (dma_channel_is_busy(ADC_dma_chan))
-        dma_channel_abort(ADC_dma_chan);
-    if (dma_channel_is_busy(ADC_dma_chan2))
-        dma_channel_abort(ADC_dma_chan2);
+    DMAPairStop(ADC_dma_chan, ADC_dma_chan2);
     //    dma_channel_cleanup(ADC_dma_chan);
     //    dma_channel_cleanup(ADC_dma_chan2);
     adcint = adcint1 = adcint2 = NULL;

@@ -138,6 +138,7 @@ int KeyboardlightSlice = -1;
 int KeyboardlightChannel = -1;
 #endif
 extern const unsigned short whitenoise[2];
+extern const unsigned short triangletable[], sawtable[];
 uint16_t AUDIO_SPI;
 volatile uint16_t VSbuffer = 0;
 void __not_in_flash_func(DefaultAudio)(uint16_t left, uint16_t right)
@@ -274,13 +275,20 @@ static inline int blep_saw(int j, float ph, float inc)
 	return j;
 }
 #endif
+// the triangle at phase, 0 to 4095: what its table of 4096 values had
+static inline int __attribute__((always_inline)) triangle(int phase)
+{
+	int d = phase < 1024 ? phase : phase < 3072 ? 2046 - phase : phase - 4096;
+	return 2000 + ((d * 1900) >> 10);
+}
+// (a waveform is known by its address: by its first value, 97 to 99, a user's table that began with one was not played)
 int __not_in_flash_func(getsound)(int i, int mode)
 {
 	int j = 0, phase;
 	if (mode % 2)
 	{
 		phase = (int)sound_PhaseAC_right[i];
-		if (sound_mode_right[i][0] == 97)
+		if (sound_mode_right[i] == nulltable)
 		{
 			// Silence.  Select case 7 outright rather than "mode += 6":
 			// that produced 9 for the VS1053 right channel, which no case
@@ -291,40 +299,50 @@ int __not_in_flash_func(getsound)(int i, int mode)
 			j = 2000;
 			mode = 7;
 		}
-		else if (sound_mode_right[i][0] == 99)
+		else if (sound_mode_right[i] == squaretable)
 		{
 			j = (phase > 2047 ? 3900 : 100);
 			j = blep_square(j, sound_PhaseAC_right[i], sound_PhaseM_right[i]);
 			mode += 4;
 		}
-		else if (sound_mode_right[i][0] == 98)
+		else if (sound_mode_right[i] == sawtable)
 		{
 			mode += 4;
 			j = phase * 3800 / 4096 + 100;
 			j = blep_saw(j, sound_PhaseAC_right[i], sound_PhaseM_right[i]);
 		}
+		else if (sound_mode_right[i] == triangletable)
+		{
+			mode += 4;
+			j = triangle(phase);
+		}
 	}
 	else
 	{
 		phase = (int)sound_PhaseAC_left[i];
-		if (sound_mode_left[i][0] == 97)
+		if (sound_mode_left[i] == nulltable)
 		{
 			// See the right-channel note above; this branch only ever runs
 			// with an even mode, so case 6 is always correct.
 			j = 2000;
 			mode = 6;
 		}
-		else if (sound_mode_left[i][0] == 99)
+		else if (sound_mode_left[i] == squaretable)
 		{
 			j = (phase > 2047 ? 3900 : 100);
 			j = blep_square(j, sound_PhaseAC_left[i], sound_PhaseM_left[i]);
 			mode += 4;
 		}
-		else if (sound_mode_left[i][0] == 98)
+		else if (sound_mode_left[i] == sawtable)
 		{
 			mode += 4;
 			j = phase * 3800 / 4096 + 100;
 			j = blep_saw(j, sound_PhaseAC_left[i], sound_PhaseM_left[i]);
+		}
+		else if (sound_mode_left[i] == triangletable)
+		{
+			mode += 4;
+			j = triangle(phase);
 		}
 	}
 	switch (mode)
@@ -1026,9 +1044,12 @@ static int __not_in_flash_func(rcvr_datablock)(			   /* 1:OK, 0:Failed */
 {
 	BYTE token;
 
-	Timer1 = 100;
+	/* It was 100ms: a card that pauses longer failed the read, and FatFs keeps that error on the open file (what homa's
+	   PC3 showed on 8.00.00RC9, 28 December 2026).  Wait longer rather than ask again: a CMD12 sent before the first
+	   block has come made a card answer the next reads with blocks from elsewhere, their CRCs good. */
+	Timer1 = 1000;
 	do
-	{ /* Wait for data packet in timeout of 100ms */
+	{ /* Wait for data packet in timeout of 1000ms */
 		token = xchg_byte(0xFF);
 	} while ((token == 0xFF) && Timer1);
 

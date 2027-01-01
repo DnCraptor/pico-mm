@@ -19,8 +19,9 @@ void LoaderModuleLeave(void *was);          // and the one before put back
 void LoaderModuleForget(void);              // the heap's wipe: every module gone, and the sockets and TLS they had
 extern volatile int LoaderModBusy;          // 1 while one of the modules below runs: CheckAbort leaves a Ctrl-C to its poll
 #define LOADER_OWN_SQL 0                    // the modules with a stack of their own: SQL's (SQL.c),
-#define LOADER_OWN_TTS 1                    // and PLAY TTS's (TTS.c)
-#define LOADER_OWNS    2
+#define LOADER_OWN_TTS 1                    // PLAY TTS's (TTS.c)
+#define LOADER_OWN_TTF 2                    // and the TrueType fonts' (TTF.c), which is all in the PSRAM
+#define LOADER_OWNS    3
 const void *LoaderOwnLoad(int m, const char *const files[2], uint32_t heap, uint32_t version, char **file);   // module m
                                             // loaded from the first of files there is (the one there dropped first), heap
                                             // its C library's heap: its table, or an MMBasic error; *file the one it was
@@ -28,8 +29,12 @@ const void *LoaderOwnTable(int m);          // its table, or NULL if it is not l
 uint32_t LoaderOwnHeapSize(int m);          // its C library's heap's bytes
 void *LoaderOwnFn(int m, const void *fn);   // fn of module m, to be called on its own stack: cast to fn's type
 void LoaderOwnDrop(int m);                  // it is gone: its forget(), its memory freed
+int LoaderGet(int fnbr, void *dst, uint32_t n); // the open file's next n bytes into dst, in the PSRAM or not: 0 if not all read
 void cmd_tts(unsigned char *p);             // PLAY TTS (TTS.c)
 void TTSCheck(void);                        // the housekeeping's part: more speech made, the end seen
+char *TTSDue(void);                         // the SUB of a text that has ended, still to be called, or NULL
+void TTSTaken(void);                        // (it is called now)
+void TTSNoneDue(void);
 void TTSStopped(void);                      // the speech's sound is off (Audio.c)
 void TTSDrop(void);                         // the speech stopped, and its module gone
 void cmd_sql(void);                         // SQL and SQL( (SQL.c)

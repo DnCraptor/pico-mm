@@ -38,6 +38,7 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF
 
 #include "MMBasic_Includes.h"
 #include "Hardware_Includes.h"
+#include "TTF.h"
 #include "hardware/dma.h"
 #include "hardware/pio_instructions.h"
 
@@ -2067,6 +2068,9 @@ bool MIPS16 KeepTempMemory(void *addr)
 
 void MIPS16 ClearSpecificTempMemory(void *addr)
 {
+    for (int i = 0; i < g_StrTmpIndex; i++)
+        if (g_StrTmp[i] == addr && g_StrTmpLocalIndex[i] < g_LocalIndex)
+            return; // (a lower level's: a FUNCTION's own result, F$, which is a variable to its statements: SELECT CASE F$)
     if (KeepTempMemory(addr))
         FreeMemory(addr);
 }
@@ -2155,6 +2159,8 @@ void InitHeap(bool all)
     LoaderModuleForget(); /* (USER's and GIT's, and the sockets and TLS they had: their state is in this heap) */
     LoaderOwnDrop(0); /* (the SQL module's the same way: its database closed by its forget()) */
     TTSDrop();        /* (and PLAY TTS's: the speech stopped first) */
+    if (all)
+        TTFDrop();    /* (the TrueType fonts' is in the PSRAM: misc/TTF.c) */
 #endif
 #if defined(PICOMITEWEB) && defined(PICOMITEWEB_TLS)
     picomite_tls_heap_wipe(); /* (WEB's TLS: its config, a CA bundle and its sessions are mbedTLS's, in this heap) */
@@ -2173,6 +2179,17 @@ void InitHeap(bool all)
     extern void StepperForgetRetired(void);
     StepperForgetRetired();
 #endif
+    /* LOAD FONT's font too: the built-in font 8 is back.  With this heap full it
+       is in the PSRAM, whose blocks stay unless all is to go. */
+#ifdef rp2350
+    extern bool CtxCleared; // (what SAVE CONTEXT CLEAR left in the PSRAM goes with the rest)
+    if (all)
+        CtxCleared = false;
+    if (LoadedFont != NULL && (all || LoadedFont >= MMHeap))
+#else
+    if (LoadedFont != NULL)
+#endif
+        LoadedFontSet(NULL);
     memset(mmap, 0, sizeof(mmap));
     HeapHintsReset();
     memset(MMHeap, 0, heap_memory_size + 256);
@@ -2468,6 +2485,91 @@ void *GetSRAMMemoryNull(int size)
 }
 #endif
 
+#if PICO_HEAP_SIZE <= 0x800
+/* The 256 bytes that littlefs keeps for each open file (lfs_util.h).  They came from the C heap, which has 2 KB on
+   these builds and lies under the stack: with a few files open on A: it went on into the stack's room.  NULL and not
+   an error if there is none: lfs_file_open has the file in its list by then, and takes it out again.  Never PSRAM:
+   the flash is written from here.  With the heap full (its program's next arrays go to the PSRAM), up to four are the
+   C heap's again. */
+static uint8_t LfsBuffersC = 0;
+void *LfsBuffer(int size)
+{
+    void *p = TopDownFind(size);
+    if (p == NULL && LfsBuffersC < 4 && (p = malloc(size)) != NULL)
+        LfsBuffersC++;
+    return p;
+}
+void LfsBufferFree(void *p)
+{
+    if (p == NULL)
+        return; // (a file that was not opened)
+    if ((uint32_t)p - (uint32_t)MMHeap < heap_memory_size)
+        FreeMemory(p);
+    else
+    {
+        free(p);
+        LfsBuffersC--;
+    }
+}
+#endif
+
+/* The memory for long numbers.  strtod (a number with more than 15 digits or a large exponent, in a program, VAL,
+   READ or INPUT) and format_digits (MM_Misc.c) reckon in newlib's big integers, which came from the C heap and were
+   never given back: up to 3.8 KB in time.  The C heap lies under the main stack.  On a build with 2 KB of it they went
+   on into the stack's room, and a stack overflow wrote over them: the board restarted at the next long number.
+   None is wanted after the conversion, so they are made in the room free at that moment, from the end of the C heap
+   up to the main stack, and forgotten after it.  newlib takes them all through _calloc_r (the linker's --wrap). */
+static unsigned char *NumbersNext = NULL; // the next one's place; NULL outside a conversion
+extern void *_sbrk(int);
+extern void *__real__calloc_r(struct _reent *r, size_t n, size_t size);
+extern double __real_strtod(const char *s, char **end);
+extern double __real__strtod_r(struct _reent *r, const char *s, char **end);
+static void NumbersForget(void)
+{
+    struct _reent *r = _REENT;
+    _REENT_MP_FREELIST(r) = NULL;
+    _REENT_MP_P5S(r) = NULL;
+    _REENT_MP_RESULT(r) = NULL;
+}
+void NumbersBegin(void)
+{
+    NumbersForget();
+    NumbersNext = (unsigned char *)(((uint32_t)_sbrk(0) + 7) & ~7);
+}
+void NumbersEnd(void)
+{
+    NumbersForget();
+    NumbersNext = NULL;
+}
+void *__wrap__calloc_r(struct _reent *r, size_t n, size_t size)
+{
+    if (NumbersNext == NULL || __get_current_exception()) // (calloc's own, or an interrupt's during a conversion)
+        return __real__calloc_r(r, n, size);
+    unsigned char *p = NumbersNext;
+    size = (n * size + 7) & ~7;
+    if (p + size + 768 > (unsigned char *)__get_MSP()) // (kept free: the rest of the conversion, and an interrupt)
+    {
+        NumbersEnd();
+        error("Stack overflow, at depth %", g_LocalIndex);
+    }
+    NumbersNext += size;
+    return memset(p, 0, size);
+}
+double __wrap_strtod(const char *s, char **end)
+{
+    NumbersBegin();
+    double x = __real_strtod(s, end);
+    NumbersEnd();
+    return x;
+}
+double __wrap__strtod_r(struct _reent *r, const char *s, char **end) // (sscanf's)
+{
+    NumbersBegin();
+    double x = __real__strtod_r(r, s, end);
+    NumbersEnd();
+    return x;
+}
+
 void __not_in_flash_func (*CallocMemory)(size_t num, size_t size)
 {
     size_t total_size = num * size;
@@ -2623,21 +2725,6 @@ int LargestFreePSRAMBlock(void)
     return best * PAGESIZE;
 }
 #endif
-
-int LargestContiguousHeap(void)
-{
-    unsigned int nbr;
-    unsigned char *addr;
-    nbr = 0;
-    for (addr = MMHeap; addr < MMHeap + heap_memory_size - PAGESIZE; addr += PAGESIZE)
-    {
-        if (!(MBitsGet(addr) & PUSED))
-            nbr++;
-        else
-            break;
-    }
-    return nbr * PAGESIZE;
-}
 
 unsigned int UsedHeap(void)
 {

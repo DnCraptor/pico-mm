@@ -79,7 +79,7 @@ extern int PauseInterrupted;
 #define INT_POLL_PINS 2 // interrupt pins are armed: scan when one has latched an edge
 #define INT_TICK_SLICE 1 // .tick: the running thread's time slice is up, or a thread asked to give way
 #ifdef USE_THREADS
-extern uint64_t PauseStart; // PAUSE's start: the running thread's (cmd_pause; PauseTimer is the ms counter)
+extern uint64_t PauseUntil; // when PAUSE ends: the running thread's (cmd_pause; PauseTimer is the ms counter)
 #endif
 typedef union
 {
@@ -186,6 +186,7 @@ void disable_audio(void);
  * Function declarations - Time and date utilities
  * ============================================================================ */
 time_t get_epoch(int year, int month, int day, int hour, int minute, int second);
+bool DateOK(int d, int m, int y);
 uint_fast64_t gettimefromepoch(int *year, int *month, int *day, int *hour, int *minute, int *second);
 uint_fast64_t gettimeutc(int *year, int *month, int *day, int *hour, int *minute, int *second); // (the same, in UTC)
 

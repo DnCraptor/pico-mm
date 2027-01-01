@@ -567,6 +567,9 @@ _Static_assert(sizeof(struct option_s) == 896 + 2048, "struct option_s must stay
         extern bool SuppressOptionFlash;
         void BuildDefaultOptions(struct option_s *dst);
         extern unsigned char filesource[MAXOPENFILES + 1];
+#ifdef PICOMITEWEB
+        extern unsigned char WebPageFile[MAXOPENFILES + 1]; // MMtcpserver.c
+#endif
         extern int FileCharPos[MAXOPENFILES + 1];
 
         /* ============================================================================
@@ -599,6 +602,8 @@ _Static_assert(sizeof(struct option_s) == 896 + 2048, "struct option_s must stay
         int ExistsFile(char *p);
         int SDCardConfigured(void);
         bool FileTry(bool (*fn)(void *), void *arg);
+        extern bool SaveThroughTable;       // (the builds with the loader and a buffered panel)
+        uint32_t RGB332GetColour(int i);    // SPI-LCD.c: a buffered panel's colour table, read
         void FileRename(char *from, char *to);
 #define FileDelete(name) FileRename(name, NULL)
 /* Print Screen's key code, 0x9D, and Ctrl-\ (0x1C, which any terminal can send)

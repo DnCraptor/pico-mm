@@ -33,6 +33,7 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF
  */
 #include "MMBasic_Includes.h"
 #include "Hardware_Includes.h"
+#include "TTF.h"
 #include "ff.h"
 #include "Loader.h"
 #include "Lpt.h"
@@ -168,6 +169,12 @@ static uint32_t lastfptr[MAXOPENFILES + 1] = {[0 ... MAXOPENFILES] = -1};
 uint8_t fmode[MAXOPENFILES + 1] = {0};
 static unsigned int bw[MAXOPENFILES + 1] = {[0 ... MAXOPENFILES] = -1};
 unsigned char filesource[MAXOPENFILES + 1] = {0};
+// a FLASH or RAM command, LIST apart, may write over the slot's program that CONTINUE would go on with (as FlashWriteInit)
+static void MIPS16 ContinueSlot(void)
+{
+    if (ContinueProgram != (unsigned char *)flash_progmemory && !checkstring(cmdline, (unsigned char *)"LIST"))
+        ContinuePoint = NULL;
+}
 /* True while the read buffer, and not FatFS's own offset, holds this file's
    logical read position: positionfile and FileGetChar both fill the buffer by
    reading bw bytes ahead, so the position is buffpointer bytes into it rather
@@ -1093,6 +1100,7 @@ void MIPS16 cmd_psram(void)
     if (!PSRAMsize)
         error("PSRAM not enabled");
     unsigned char *p;
+    ContinueSlot();
     if ((p = checkstring(cmdline, (unsigned char *)"ERASE ALL")))
     {
         RamLibRelease();
@@ -1244,6 +1252,7 @@ void MIPS16 cmd_psram(void)
         uint8_t *q = (uint8_t *)(PSRAMblock + ((i - 1) * MAX_PROG_SIZE));
         if (!(*q == T_NEWLINE))
             error("RAM slot empty");
+        ContinuePoint = NULL; // (it is a place in the program this writes over)
         disable_interrupts_pico();
         safe_flash_range_erase(PROGSTART, MAX_PROG_SIZE);
         enable_interrupts_pico();
@@ -1499,6 +1508,7 @@ static bool writetoramcallback(int *imagewidth, int *imageheight, uint32_t *line
 void MIPS16 cmd_flash(void)
 {
     unsigned char *p;
+    ContinueSlot();
     if ((p = checkstring(cmdline, (unsigned char *)"ERASE ALL")))
     {
         if (ProgramRunning())
@@ -1762,10 +1772,10 @@ void MIPS16 cmd_flash(void)
         if (!(argc == 1))
             SyntaxError();
         ;
-        int fnbr = FindFreeFileNbr();
         if (!InitSDCard())
             return;
         char *pp = (char *)getFstring(argv[0]);
+        int fnbr = FindFreeFileNbr();
         fsize = FileSize((char *)pp);
         if (!BasicFileOpen((char *)pp, fnbr, FA_READ))
             return;
@@ -1815,10 +1825,10 @@ void MIPS16 cmd_flash(void)
         uint32_t *c = (uint32_t *)(flash_target_contents + (i - 1) * MAX_PROG_SIZE);
         if (*c != 0xFFFFFFFF && overwrite == 0)
             error("Already programmed");
-        int fnbr = FindFreeFileNbr();
         if (!InitSDCard())
             return;
         char *pp = (char *)getFstring(argv[2]);
+        int fnbr = FindFreeFileNbr();
         fsize = FileSize((char *)pp);
         if (!BasicFileOpen((char *)pp, fnbr, FA_READ))
             return;
@@ -1888,6 +1898,7 @@ void MIPS16 cmd_flash(void)
             error("Flash slot empty");
         if (Option.LIBRARY_FLASH_SIZE == MAX_PROG_SIZE && i == MAXFLASHSLOTS)
             StandardErrorParam(25, MAXFLASHSLOTS);
+        ContinuePoint = NULL; // (it is a place in the program this writes over)
         disable_interrupts_pico();
         safe_flash_range_erase(PROGSTART, MAX_PROG_SIZE);
         enable_interrupts_pico();
@@ -2445,17 +2456,6 @@ void MIPS16 cmd_LoadJPGImage(unsigned char *p)
     uint8_t status;
     int dither_mode = -1;
 
-    gCoeffBuf = (int16_t *)GetTempMainMemory(8 * 8 * sizeof(int16_t));
-    gMCUBufR = (uint8_t *)GetTempMainMemory(256);
-    gMCUBufG = (uint8_t *)GetTempMainMemory(256);
-    gMCUBufB = (uint8_t *)GetTempMainMemory(256);
-    gQuant0 = (int16_t *)GetTempMainMemory(8 * 8 * sizeof(int16_t));
-    gQuant1 = (int16_t *)GetTempMainMemory(8 * 8 * sizeof(int16_t));
-    gHuffVal2 = (uint8_t *)GetTempMainMemory(256);
-    gHuffVal3 = (uint8_t *)GetTempMainMemory(256);
-    gInBuf = (uint8_t *)GetTempMainMemory(PJPG_MAX_IN_BUF_SIZE);
-    g_nInFileSize = g_nInFileOfs = 0;
-
     int xOrigin, yOrigin;
     int xOffset, yOffset;
     long long ximage = 0, yimage = 0; // as given: checked against the image's size once that is known
@@ -2493,6 +2493,18 @@ void MIPS16 cmd_LoadJPGImage(unsigned char *p)
         if (scale != 1 && scale != 2 && scale != 4 && scale != 8)
             error("Scale must be 1, 2, 4 or 8");
     }
+
+    // the decoder's buffers, after the arguments: a FUNCTION in them can show a JPG too
+    gCoeffBuf = (int16_t *)GetTempMainMemory(8 * 8 * sizeof(int16_t));
+    gMCUBufR = (uint8_t *)GetTempMainMemory(256);
+    gMCUBufG = (uint8_t *)GetTempMainMemory(256);
+    gMCUBufB = (uint8_t *)GetTempMainMemory(256);
+    gQuant0 = (int16_t *)GetTempMainMemory(8 * 8 * sizeof(int16_t));
+    gQuant1 = (int16_t *)GetTempMainMemory(8 * 8 * sizeof(int16_t));
+    gHuffVal2 = (uint8_t *)GetTempMainMemory(256);
+    gHuffVal3 = (uint8_t *)GetTempMainMemory(256);
+    gInBuf = (uint8_t *)GetTempMainMemory(PJPG_MAX_IN_BUF_SIZE);
+    g_nInFileSize = g_nInFileOfs = 0;
 
     AppendDefaultExtension((char *)p, ".jpg");
     jpgfnbr = FindFreeFileNbr();
@@ -2810,9 +2822,8 @@ void fun_dir(void)
     static lfs_dir_t lfs_dir_dir;
     struct lfs_info lfs_info_dir;
     unsigned char *p;
+    int flag = -1;
     getcsargs(&ep, 3);
-    if (argc != 0)
-        dirflags = -1;
     if (!(argc <= 3))
         SyntaxError();
     ;
@@ -2820,23 +2831,24 @@ void fun_dir(void)
     if (argc == 3)
     {
         if (checkstring(argv[2], (unsigned char *)"DIR"))
-            dirflags = AM_DIR;
+            flag = AM_DIR;
         else if (checkstring(argv[2], (unsigned char *)"FILE"))
-            dirflags = -1;
+            flag = -1;
         else if (checkstring(argv[2], (unsigned char *)"ALL"))
-            dirflags = 0;
+            flag = 0;
         else
             error("Invalid flag specification");
     }
 
     if (argc != 0)
     {
+        // this must be the first call eg:  DIR$("*.*", FILE)
+        p = getFstring(argv[0]);
+        dirflags = flag; // (this and the rest after the name: a FUNCTION in it can use DIR$ too)
         memset(pp, 0, FF_MAX_LFN);
         memset(path, 0, FF_MAX_LFN);
         memset(&djd, 0, sizeof(DIR));
         memset(&fnod, 0, sizeof(FILINFO));
-        // this must be the first call eg:  DIR$("*.*", FILE)
-        p = getFstring(argv[0]);
         char fullfilename[FF_MAX_LFN] = {0};
         getfullfilename((char *)p, (char *)fullfilename);
         FSsave = FatFSFileSystem;
@@ -2857,6 +2869,8 @@ void fun_dir(void)
         if (!(*path))
             *path = '/';
         djd.pat = pp;
+        sret = GetTempStrMemory(); // ("" if the card does not start)
+        targ = T_STR;
         if (!InitSDCard())
             return; // setup the SD card
         if (FSsave)
@@ -3126,8 +3140,6 @@ void MIPS16 cmd_kill(void)
         int all = 0;
         int waste = 0, t = FatFSFileSystem + 1;
         t = drivecheck(tp, &waste);
-        tp += waste;
-        tp[0] = '"';
         FatFSFileSystem = t - 1;
         int i;
         //        int fcnt, sortorder = 0;
@@ -3137,8 +3149,7 @@ void MIPS16 cmd_kill(void)
         FILINFO fnod;
         memset((void *)&djd, 0, sizeof(DIR));
         memset((void *)&fnod, 0, sizeof(FILINFO));
-        char *p = (char *)getFstring(argv[0]);
-        i = splitfilepath(p, q, pp); // (checked: q and pp are FF_MAX_LFN buffers - Gerad, C1/C2)
+        i = splitfilepath(tp, q, pp); // (tp: evaluated again, a FUNCTION in the name was called twice. Checked: q and pp are FF_MAX_LFN buffers - Gerad, C1/C2)
         if (pp[0] == 0)
             strcpy(pp, "*");
         if (ProgramRunning())
@@ -3445,6 +3456,9 @@ static int SavePalIndex(savepal_t *sp, uint32_t c, bool add)
     return sp->n++;
 }
 
+#if defined(LOADER) && PICOMITERP2350 && !defined(HDMI)
+bool SaveThroughTable = false; // gfx_save (Loader.c): the program has put its own colours in a buffered panel's table
+#endif
 // row i of the area as w colours, three bytes each (blue, green, red), as the screen shows them: a 16-colour display
 // shows each colour through MAP (MapRGB), and ReadBuffer gives the colour before it (mapped)
 static void SaveImageRow(int x, int i, int w, unsigned char *buf, bool mapped)
@@ -3463,6 +3477,15 @@ static void SaveImageRow(int x, int i, int w, unsigned char *buf, bool mapped)
         for (int k = 0; k < w * 3; k += 3)
         {
             uint32_t c = Mode5Colour(buf[k + 2] << 16 | buf[k + 1] << 8 | buf[k]);
+            buf[k] = c;
+            buf[k + 1] = c >> 8;
+            buf[k + 2] = c >> 16;
+        }
+#elif defined(LOADER) && PICOMITERP2350
+    else if (SaveThroughTable)
+        for (int k = 0; k < w * 3; k += 3)
+        {
+            uint32_t c = RGB332GetColour(RGB332(buf[k + 2] << 16 | buf[k + 1] << 8 | buf[k]));
             buf[k] = c;
             buf[k + 1] = c >> 8;
             buf[k + 2] = c >> 16;
@@ -3614,7 +3637,6 @@ void MIPS16 cmd_save(void)
     int maxW = HRes;
     if (!InitSDCard())
         return;
-    fnbr = FindFreeFileNbr();
     if ((p = checkstring(cmdline, (unsigned char *)"PERSISTENT")))
     {
         _persistent = getinteger(p);
@@ -3623,9 +3645,17 @@ void MIPS16 cmd_save(void)
     if ((p = checkstring(cmdline, (unsigned char *)"CONTEXT")) != NULL)
     {
         THREADS_NONE(); // (the main program's state alone is saved: Thread.c)
-        SaveContext();
-        if (checkstring(p, (unsigned char *)"CLEAR"))
-            ClearVars(0, false);
+        p = checkstring(p, (unsigned char *)"CLEAR");
+        if (p)
+        { // (before anything is saved)
+            EraseAllowed();
+            CloseAudio(1); // (as SaveContext does: PLAY ARRAY's array may go)
+            NoneKept();
+        }
+        if (p)
+            SaveContextClear();
+        else
+            SaveContext();
         return;
     }
     if ((p = checkstring(cmdline, (unsigned char *)"DATA")) != NULL)
@@ -3634,10 +3664,12 @@ void MIPS16 cmd_save(void)
         if (argc != 5)
             SyntaxError();
         pp = getFstring(argv[0]);
+        int size = getint(argv[4], 1, 0x7FFFFFFF); // (before the file is opened: an error left it open, and empty)
+        outbuf = (unsigned char *)GetPeekAddr(argv[2]);
+        fnbr = FindFreeFileNbr(); // (after the name: a FUNCTION in it can open a file)
         if (!BasicFileOpen((char *)pp, fnbr, FA_WRITE | FA_CREATE_ALWAYS))
             return;
-        outbuf = (unsigned char *)GetPeekAddr(argv[2]);
-        FilePutData((char *)outbuf, fnbr, getint(argv[4], 1, 0x7FFFFFFF));
+        FilePutData((char *)outbuf, fnbr, size);
         FileClose(fnbr);
         return;
     }
@@ -3667,6 +3699,7 @@ void MIPS16 cmd_save(void)
             w = getint(argv[6], 1, maxW - x);
             h = getint(argv[8], 1, maxH - y);
         }
+        fnbr = FindFreeFileNbr(); // (after the name: a FUNCTION in it can open a file)
         if (!BasicFileOpen((char *)pp, fnbr, FA_WRITE | FA_CREATE_ALWAYS))
             return;
         bool mapped = MapRGBValid && (ReadBuffer == ReadBuffer16 || ReadBuffer == ReadBuffer2); // (SaveImageRow)
@@ -3714,6 +3747,7 @@ void MIPS16 cmd_save(void)
             w = getint(argv[6], 1, maxW - x);
             h = getint(argv[8], 1, maxH - y);
         }
+        fnbr = FindFreeFileNbr(); // (after the name: a FUNCTION in it can open a file)
         if (!BasicFileOpen((char *)pp, fnbr, FA_WRITE | FA_CREATE_ALWAYS))
             return;
         bool mapped = MapRGBValid && (ReadBuffer == ReadBuffer16 || ReadBuffer == ReadBuffer2); // (SaveImageRow)
@@ -3745,6 +3779,7 @@ void MIPS16 cmd_save(void)
         unsigned char b[STRINGSIZE];
         p = getFstring(cmdline); // get the file name and change to the directory
         AppendDefaultExtension((char *)p, ".bas");
+        fnbr = FindFreeFileNbr(); // (after the name: a FUNCTION in it can open a file)
         if (!BasicFileOpen((char *)p, fnbr, FA_WRITE | FA_CREATE_ALWAYS))
             return;
         p = ProgMemory;
@@ -3853,7 +3888,6 @@ void importfile(char *pp, char *tp, char **p, uint32_t buf, int convertdebug, bo
     int ignore = 0;
     char *fname, *sbuff, *op, *ip;
     int c, slen, data;
-    fnbr = FindFreeFileNbr();
     char *q;
     if ((q = strchr((char *)tp, 34)) == 0)
         SyntaxError();
@@ -4083,8 +4117,8 @@ int FileLoadCMM2Program(char *fname, bool message)
     if (!InitSDCard())
         return false;
     ClearProgram(true); // clear any leftovers from the previous program
-    fnbr = FindFreeFileNbr();
     p = (char *)getFstring((unsigned char *)fname);
+    fnbr = FindFreeFileNbr();
     AppendDefaultExtension((char *)p, ".bas");
     char q[FF_MAX_LFN] = {0};
     FatFSFileSystemSave = FatFSFileSystem;
@@ -4667,7 +4701,7 @@ int MIPS16 FileLoadLibrary(unsigned char *fnames[], int nfiles, uint32_t *hashou
     unsigned char *bin = NULL, *text, *t, *b;
     uint32_t textlen = 0, binlen = 0, tl, bl, used = 0, h = LIB_HASH_SEED;
     size_t rawsize = 1;
-    char *fp;
+    char *fp, *names[nfiles]; // (kept for the second pass: a FUNCTION in one was called twice)
     *rawcsub = 0;
 
     if (!InitSDCard())
@@ -4675,7 +4709,7 @@ int MIPS16 FileLoadLibrary(unsigned char *fnames[], int nfiles, uint32_t *hashou
 
     for (i = 0; i < nfiles; i++)
     {
-        fp = (char *)getFstring(fnames[i]);
+        names[i] = fp = (char *)getFstring(fnames[i]);
         AppendDefaultExtension(fp, ".bas");
         fsize = FileSize(fp);
         /* FileSize answers 0 both for an empty file and for one that is
@@ -4774,10 +4808,8 @@ int MIPS16 FileLoadLibrary(unsigned char *fnames[], int nfiles, uint32_t *hashou
     nfix = nrec = 0;
     for (i = 0; i < nfiles; i++)
     {
-        fp = (char *)getFstring(fnames[i]);
-        AppendDefaultExtension(fp, ".bas");
         fnbr = FindFreeFileNbr();
-        if (!BasicFileOpen(fp, fnbr, FA_READ))
+        if (!BasicFileOpen(names[i], fnbr, FA_READ))
             return false;
         tl = 0;
         bl = binlen - used;
@@ -5021,6 +5053,8 @@ int FileLoadProgram(unsigned char *fname, bool chain, bool crunch)
     if (!InitSDCard())
         return false;
     //    ClearProgram(true); // clear any leftovers from the previous program
+    LoadedFontFree(); // (before m_alloc clears the heap it is in)
+    TTFDrop();
     initFonts();
     m_alloc(chain ? M_LIMITED : M_PROG); // init the variables for program memory
     ClearRuntime(chain ? false : true);
@@ -5031,8 +5065,8 @@ int FileLoadProgram(unsigned char *fname, bool chain, bool crunch)
     ProgramChanged = false;
     TraceOn = false;
     RestoreFontAfterLoad(oldfont);
-    fnbr = FindFreeFileNbr();
     p = (char *)getFstring(fname);
+    fnbr = FindFreeFileNbr();
     AppendDefaultExtension(p, ".bas");
     { // a loadable program (a name ending .APP, the loader's rule) is code: read as BASIC it was "Line is too long"
         size_t n = strlen(p);
@@ -5872,6 +5906,128 @@ void LoadPNG(unsigned char *p)
         Display_Refresh();
 }
 #endif
+#ifndef PICOMITEMIN
+/* The next character of LOAD FONT's file, or 0 at its end or if it can't be read (FSerror) */
+static int MIPS16 LoadFontChar(int fnbr)
+{
+    int c;
+    if (FSerror || FileEOF(fnbr))
+        return 0;
+    c = (unsigned char)FileGetChar(fnbr);
+    if (FSerror)
+        return 0;
+    return c ? c : ' ';
+}
+/* LOAD FONT file$: the font in a text file is font 8 from here on, as on the
+   CMM2, whose files it reads: a DefineFont #8 line, the font's words in hex (its
+   header, then the characters) and End DefineFont.  Blank lines, comments and any
+   number of words on a line are taken as well.  Words after the last character are
+   ignored, and characters that are not there are blank, as the CMM2 has it.  The
+   font loaded before stays until the new one has been read.
+   The file is read a character at a time, with no limit to a line, and its errors
+   come back here (OptionFileErrorAbort): MMgetline's "Line is too long" left by
+   error() with the file open and the new font's block allocated. */
+static void MIPS16 LoadFont(unsigned char *p)
+{
+    unsigned char *font = NULL;
+    const char *err = NULL;
+    uint32_t n, *dest = NULL;
+    int c, i, bits, fnbr, words = 0, oldabort = OptionFileErrorAbort;
+    bool started = false;
+
+    getcsargs(&p, 1);
+    if (argc != 1)
+        StandardError(2);
+    if (!InitSDCard())
+        return;
+    p = getFstring(argv[0]);
+    AppendDefaultExtension((char *)p, ".fnt");
+    fnbr = FindFreeFileNbr();
+    if (!BasicFileOpen((char *)p, fnbr, FA_READ))
+        return;
+    OptionFileErrorAbort = 0;
+    FSerror = 0;
+    c = LoadFontChar(fnbr);
+    while (err == NULL && c)
+    {
+        if (c <= ' ')
+        {
+            c = LoadFontChar(fnbr);
+            continue;
+        }
+        if (c == '\'')
+        { // a comment
+            while (c && c != '\n')
+                c = LoadFontChar(fnbr);
+            continue;
+        }
+        if (!started)
+        {
+            for (i = 0; i < 10 && mytoupper(c) == "DEFINEFONT"[i]; i++)
+                c = LoadFontChar(fnbr);
+            if (i < 10)
+                break; // (not a font: no header has been read)
+            while (c == ' ' || c == '\t' || c == '#')
+                c = LoadFontChar(fnbr);
+            for (n = 0; c >= '0' && c <= '9'; c = LoadFontChar(fnbr))
+                n = n * 10 + c - '0';
+            if (n != LOADFONT_NBR)
+                err = "Fonts load into #8";
+            started = true;
+            while (c && c != '\n')
+                c = LoadFontChar(fnbr);
+            continue;
+        }
+        for (n = i = 0; isxdigit(c); i++, c = LoadFontChar(fnbr))
+            n = n << 4 | (c <= '9' ? c - '0' : mytoupper(c) - 'A' + 10);
+        if (i == 1 && n == 0xE && mytoupper(c) == 'N')
+            break; // End DefineFont
+        if (i == 0 || i > 8 || (c > ' ' && c != '\''))
+            err = "Invalid hex word";
+        else if (font != NULL)
+        {
+            if (words)
+            {
+                *dest++ = n;
+                words--;
+            }
+        }
+        else
+        { // the header: width, height, first character, number of characters
+            bits = (n & 0xff) * ((n >> 8) & 0xff);
+            words = (bits / 8 * (n >> 24) + 3) / 4;
+            if (((n >> 16) & 0xff) < 0x20)
+                err = "Can't define non-printing characters";
+            else if (bits % 8)
+                err = "Height x width not divisible by 8";
+            else if (words == 0)
+                err = "Not a font file";
+            else if ((font = GetMemoryNull((words + 1) * 4)) == NULL)
+                err = "Not enough memory";
+            else
+            {
+                dest = (uint32_t *)font;
+                *dest++ = n;
+            }
+        }
+    }
+    if (FSerror)
+        err = MMErrMsg; // (the file could not be read: ErrorThrow's message)
+    else if (err == NULL && font == NULL)
+        err = "Not a font file";
+    ForceFileClose(fnbr);
+    OptionFileErrorAbort = oldabort;
+    if (err)
+    {
+        if (font)
+            FreeMemory(font);
+        error((char *)err);
+    }
+    LoadedFontFree();
+    LoadedFontSet(font);
+    LoadedFontRun = CurrentLinePtr != NULL;
+}
+#endif
 void MIPS16 cmd_load(void)
 {
     int oldfont = PromptFont;
@@ -5882,10 +6038,8 @@ void MIPS16 cmd_load(void)
     if (p)
     {
         THREADS_NONE(); // (it puts back the main program's stacks: Thread.c)
-        if (checkstring(p, (unsigned char *)"KEEP"))
-            RestoreContext(true);
-        else
-            RestoreContext(false);
+        EraseAllowed();
+        RestoreContext(checkstring(p, (unsigned char *)"KEEP") != NULL ? CONTEXT_KEEP : CONTEXT_LOAD);
         return;
     }
     p = checkstring(cmdline, (unsigned char *)"IMAGE");
@@ -5903,11 +6057,12 @@ void MIPS16 cmd_load(void)
         getcsargs(&p, 3);
         if (argc != 3)
             SyntaxError();
-        pp = getFstring(argv[0]);
+        pp = getstringkept(argv, argc, 0);
+        q = (unsigned char *)GetPokeAddr(argv[2]); // (before the file is opened: an error left it open)
+        pp = Fstring(pp);
         fnbr = FindFreeFileNbr();
         if (!BasicFileOpen((char *)pp, fnbr, FA_READ))
             return;
-        q = (unsigned char *)GetPokeAddr(argv[2]);
         while (!FileEOF(fnbr))
         {
             *q++ = FileGetChar(fnbr);
@@ -5935,6 +6090,18 @@ void MIPS16 cmd_load(void)
     {
         CheckDisplay();
         LoadPNG(p);
+        return;
+    }
+#endif
+#ifndef PICOMITEMIN
+    p = checkstring(cmdline, (unsigned char *)"FONT");
+    if (p)
+    {
+#ifdef LOADER
+        if (TTFLoad(p))
+            return;
+#endif
+        LoadFont(p);
         return;
     }
 #endif
@@ -6228,6 +6395,9 @@ int ForceFileClose(int fnbr)
 {
     FatFSFileSystem = FatFSFileSystemSave;
     int type = NONEFILE;
+#ifdef PICOMITEWEB
+    WebPageFile[fnbr] = 0; // (WEB TRANSMIT PAGE's: MMtcpserver.c)
+#endif
 #ifdef LOADER
     if (fnbr && fnbr == LptFnbr)
         LptFnbr = 0; // (LPT1:'s: nothing is printed unless CLOSE does it)
@@ -6312,6 +6482,10 @@ void MMfputs(unsigned char *p, int filenbr)
     }
     else if (filenbr == 0)
     {
+#ifdef LOADER
+        if (TTFPrint((char *)p, i))
+            return;
+#endif
         while (i--)
         {
             MMputchar(*p++, i == 0 ? 1 : 0);
@@ -6452,21 +6626,21 @@ int BasicFileOpen(char *fname, int fnbr, int mode)
         if (!InitSDCard())
             return false;
         // if we are writing check the write protect pin (negative pin number means that low = write protect)
-        FileTable[fnbr].fptr = GetMemory(sizeof(FIL)); // allocate the file descriptor
         SDbuffer[fnbr] = GetMemory(SDbufferSize);
+        if ((FileTable[fnbr].fptr = GetMemoryNull(sizeof(FIL))) == NULL) // allocate the file descriptor
+        { // (the number would have stayed in use, with no file)
+            FreeMemorySafe((void **)&SDbuffer[fnbr]);
+            error("Not enough memory");
+        }
         FSerror = f_open(FileTable[fnbr].fptr, q, mode); // open it
-        if (FSerror != FR_OK)
-        {
-            /* Never opened: give the descriptor and the buffer back here.
-               ErrorCheck(fnbr) would close it as a LittleFS file (filesource
-               is not FATFSFILE yet), hand LittleFS a FIL and leak the buffer. */
-            FreeMemory((void *)SDbuffer[fnbr]);
-            SDbuffer[fnbr] = NULL;
-            FreeMemory((void *)FileTable[fnbr].fptr);
-            FileTable[fnbr].fptr = NULL;
+        if (FSerror)
+        { // Not open, so its memory is freed here: ForceFileClose knows a file of B: or C: by filesource, which is not set yet.
+          // It took this one for a file of A:, had LittleFS close it, and left the read buffer: 512 bytes for each failed OPEN.
+          // (Set earlier, filesource would tell FatFsErrorType to look for the drive in a file that has none.)
+            FreeMemorySafe((void **)&SDbuffer[fnbr]);
+            FreeMemorySafe((void **)&FileTable[fnbr].fptr);
+            ErrorCheck(fnbr);
             clearrepeat();
-            ErrorCheck(0); // the error, without touching the file number
-            FatFSFileSystem = FatFSFileSystemSave;
             return false;
         }
         filesource[fnbr] = FATFSFILE;
@@ -6538,7 +6712,6 @@ int BasicFileOpen(char *fname, int fnbr, int mode)
     }
 }
 
-#define MAXFILES 2048
 int strcicmp(char const *a, char const *b); // forward declaration
 // Variable-length file entry: metadata + flexible name (includes D/F prefix)
 typedef struct s_fentry
@@ -6615,6 +6788,70 @@ static int fentry_cmp_type(const void *a, const void *b)
     if (r != 0)
         return r;
     return strcicmp(fa->fn, fb->fn);
+}
+
+// the order asked for, and in it by name: no two entries are equal, which a list made in parts needs
+static int fentry_cmp(const void *a, const void *b)
+{
+    static int (*const by[])(const void *, const void *) = {fentry_cmp_name, fentry_cmp_time, fentry_cmp_size, fentry_cmp_type};
+    int r = by[files_sortorder](a, b);
+    if (r == 0)
+        r = fentry_cmp_name(a, b);
+    return r ? r : strcmp((*(const fentry *const *)a)->fn, (*(const fentry *const *)b)->fn);
+}
+
+/* FILES's list. The records are packed from buf on, and the pointers to them are below top, the first one the nearest. When
+   it is full, the half that comes last in the order goes, and limit is a copy of the first of those: they are for the next
+   time through the directory, after last, the last one shown. So any directory can be listed, whatever memory is free. */
+#define FENTRY_MAX ((int)(sizeof(fentry) + 1 + LFS_NAME_MAX + 1 + 3) & ~3) // (littlefs has the longer names)
+typedef struct
+{
+    char *buf, *next;
+    fentry **top;
+    int n;
+    fentry *limit, *last; // (FENTRY_MAX bytes each)
+    bool more, shown;     // there is a limit; there is a last
+} filelist;
+
+static int fentry_size(const fentry *f)
+{
+    return (sizeof(fentry) + strlen(f->fn) + 1 + 3) & ~3; // (4-byte aligned, to avoid unaligned access faults on the RP2040)
+}
+
+static void MIPS16 FilesAdd(filelist *l, const fentry *f)
+{
+    int size = fentry_size(f);
+    if (l->shown && fentry_cmp(&f, &l->last) <= 0)
+        return;
+    if (l->more && fentry_cmp(&f, &l->limit) >= 0)
+        return;
+    while (l->next + size > (char *)(l->top - l->n - 1))
+    {
+        fentry **p = l->top - l->n;
+        char *from, *to = l->buf;
+        qsort(p, l->n, sizeof(fentry *), fentry_cmp);
+        p += l->n / 2;
+        memcpy(l->limit, *p, fentry_size(*p));
+        l->more = true;
+        l->n = 0;
+        for (from = l->buf; from < l->next;)
+        {
+            int k = fentry_size((fentry *)from);
+            if (fentry_cmp(&from, &l->limit) < 0)
+            {
+                memmove(to, from, k);
+                l->top[-++l->n] = (fentry *)to;
+                to += k;
+            }
+            from += k;
+        }
+        l->next = to;
+        if (fentry_cmp(&f, &l->limit) >= 0)
+            return;
+    }
+    memcpy(l->next, f, size);
+    l->top[-++l->n] = (fentry *)l->next;
+    l->next += size;
 }
 
 int strcicmp(char const *a, char const *b)
@@ -6934,7 +7171,9 @@ void MIPS16 cmd_copy(void)
     if (argc != 3)
         SyntaxError();
     ;
-    fromfile = getFstring(argv[0]);
+    fromfile = getstring(argv[0]);
+    bool here = fromfile[0] > 2 && fromfile[2] == ':' && fromfile[3] != '/' && fromfile[3] != '\\'; // "B:*.txt": see below
+    fromfile = Fstring(fromfile);
     tofile = getFstring(argv[2]);
     int tofilesystem;
     char todir[FF_MAX_LFN] = {0};
@@ -6952,9 +7191,7 @@ void MIPS16 cmd_copy(void)
             error("$ not a directory", tofile);
         }
         int waste = 0, t = FatFSFileSystem + 1;
-        t = drivecheck((char *)getFstring(argv[0]), &waste);
-        argv[0] += waste;
-        *argv[0] = '"';
+        t = drivecheck((char *)fromfile, &waste);
         FatFSFileSystem = t - 1;
         //        uint32_t currentdate;
         char *p;
@@ -6965,8 +7202,10 @@ void MIPS16 cmd_copy(void)
         FILINFO fnod;
         memset(&djd, 0, sizeof(DIR));
         memset(&fnod, 0, sizeof(FILINFO));
-        p = (char *)getFstring(argv[0]);
-        splitfilepath(p, q, pp); // (checked: q and pp are FF_MAX_LFN buffers - Gerad, C1/C2)
+        p = (char *)fromfile + waste; // (evaluated again, past its drive as text, a variable's name was cut short)
+        if (waste && here)
+            p++; // from B's current directory, as it always was (Fstring put a '/' in)
+        splitfilepath(p, q, pp);	  // (checked: q and pp are FF_MAX_LFN buffers - Gerad, C1/C2)
         if (pp[0] == 0)
             strcpy(pp, "*");
         if (ProgramRunning())
@@ -7398,7 +7637,7 @@ static int MIPS16 FilesEntry(fentry *fe, char *ts, char *outbuff, int *ListCnt)
 
 void MIPS16 cmd_files(void)
 {
-    THREAD_MAIN_ONLY(); // (in a program it empties the heap for its list, and a thread's stack is in the heap: Thread.c)
+    THREAD_MAIN_ONLY(); // (at the prompt it clears the variables, and it wants more stack than a thread's: Thread.c)
     int waste = 0, t = FatFSFileSystem + 1;
     unsigned char cmdbuffer[STRINGSIZE] = {0};
     unsigned char *cmdbuf = cmdbuffer;
@@ -7433,11 +7672,7 @@ void MIPS16 cmd_files(void)
     char ts[FF_MAX_LFN] = {0};
     char pp[FF_MAX_LFN] = {0};
     char q[FF_MAX_LFN] = {0};
-    // Variable-length storage: data buffer + pointer array
-    char *databuf = NULL;  // packed fentry records
-    fentry **fptrs = NULL; // pointer array for sorting
-    int databuf_size;
-    int maxfiles = MAXFILES;
+    filelist list = {0};
     char outbuff[STRINGSIZE] = {0};
     DIR djd;
     FILINFO fnod;
@@ -7469,13 +7704,6 @@ void MIPS16 cmd_files(void)
             ;
         }
     }
-    if (CurrentLinePtr && !stream)
-    {
-        CloseAudio(1);
-        SaveContext();
-        ClearVars(0, false);
-        InitHeap(false);
-    }
     if (pp[0] == 0)
         strcpy(pp, "*");
     FatFSFileSystem = t - 1;
@@ -7493,256 +7721,185 @@ void MIPS16 cmd_files(void)
     putConsole(':', 1);
     MMPrintString(fullpathname[FatFSFileSystem]);
     PRet();
-    if (FatFSFileSystem == 0)
-        FSerror = lfs_dir_reopen(&lfs_dir, fullpathname[FatFSFileSystem]);
-    else
-        FSerror = f_findfirst(&djd, &fnod, fullpathname[FatFSFileSystem], pp);
-    ErrorCheck(0);
-    // Allocate a data buffer for packed variable-length entries and a pointer array
-    databuf_size = (heap_memory_size - 16384);
-#ifdef rp2350
-    if (PSRAMsize)
-        databuf_size = MAXFILES * 40; // ~80KB for PSRAM systems (generous average)
-#endif
-    char *dbcursor, *dbend;
+    /* The memory for the list is what is free: the program's variables stay where they are, and a directory that does not
+       fit is listed in parts (FilesAdd). It is a temporary, so an error frees it too, as is the room for one record, which
+       FILES #n uses again for each entry. */
+    fentry *fe;
     if (stream)
-    { // room for one record, used again for each entry (a temporary, so an error frees it too)
-        dbcursor = GetTempMemory(sizeof(fentry) + LFS_NAME_MAX + 5);
-        dbend = dbcursor + sizeof(fentry) + LFS_NAME_MAX + 5;
-    }
+        fe = GetTempMemory(FENTRY_MAX);
     else
     {
-        databuf = GetMemory(databuf_size);
-        fptrs = GetMemory(sizeof(fentry *) * maxfiles);
-        dbcursor = databuf; // bump allocator cursor
-        dbend = databuf + databuf_size;
-    }
-    // add the file to the list, search for the next and keep looping until no more files
-    if (FatFSFileSystem)
-    {
-        while (FSerror == FR_OK && fnod.fname[0])
-        {
-#ifdef PICOMITEWEB
-            ProcessWeb(1);
+        const int least = 3 * FENTRY_MAX + 1024, most = 90 * 1024; // (90 KB: some 2000 files)
+        int free = LargestFreeSRAMBlock(), room = free > 32768 ? free - 16384 : free / 2;
+#ifdef rp2350
+        if (room < most && LargestFreePSRAMBlock() > room)
+            room = LargestFreePSRAMBlock();
+        else
 #endif
-            ProcessBT();
-            if (!stream && fcnt >= maxfiles)
-            {
-                FreeMemorySafe((void **)&fptrs);
-                FreeMemorySafe((void **)&databuf);
-                f_closedir(&djd);
-                error("Too many files to list, max %", maxfiles);
-            }
-            if (!(fnod.fattrib & (AM_SYS | AM_HID)))
-            {
-                int namelen = strlen(fnod.fname);
-                int entrysize = sizeof(fentry) + 1 + namelen + 1; // prefix + name + null
-                // Keep each record 4-byte aligned to avoid unaligned metadata access faults on RP2040.
-                entrysize = (entrysize + 3) & ~3;
-                if (dbcursor + entrysize > dbend)
-                {
-                    FreeMemorySafe((void **)&fptrs);
-                    FreeMemorySafe((void **)&databuf);
-                    f_closedir(&djd);
-                    error("Not enough memory for file list");
-                }
-                fentry *fe = (fentry *)dbcursor;
-                if (fnod.fattrib & AM_DIR)
-                {
-                    fe->fn[0] = 'D';
-                    fe->fdate = 0xFFFF;
-                    fe->ftime = 0xFFFF;
-                    fe->fsize = 0;
-                }
-                else
-                {
-                    fe->fn[0] = 'F';
-                    fe->fdate = fnod.fdate;
-                    fe->ftime = fnod.ftime;
-                    fe->fsize = fnod.fsize;
-                }
-                memcpy(&fe->fn[1], fnod.fname, namelen + 1);
-                if (stream)
-                {
-                    dirs += FilesEntry(fe, ts, outbuff, &ListCnt);
-                    CheckAbort();
-                }
-                else
-                {
-                    fptrs[fcnt] = fe;
-                    dbcursor += entrysize;
-                }
-                fcnt++;
-            }
-            FSerror = f_findnext(&djd, &fnod);
-        }
+            if (room < least)
+            room = free;
+        if (room > most)
+            room = most;
+        if (room < least)
+            error("Not enough memory");
+        fe = GetTempMemory(room);
+        list.limit = (fentry *)((char *)fe + FENTRY_MAX);
+        list.last = (fentry *)((char *)fe + 2 * FENTRY_MAX);
+        list.buf = (char *)fe + 3 * FENTRY_MAX;
+        list.top = (fentry **)((char *)fe + room);
     }
-    else
+    files_sortorder = sortorder;
+    ListCnt = 3;
+    do
     {
+        list.next = list.buf;
+        list.n = 0;
+        list.more = false;
+        if (FatFSFileSystem == 0)
+            FSerror = lfs_dir_reopen(&lfs_dir, fullpathname[FatFSFileSystem]);
+        else
+            FSerror = f_findfirst(&djd, &fnod, fullpathname[FatFSFileSystem], pp);
+        ErrorCheck(0);
+        // add the file to the list, search for the next and keep looping until no more files
         while (1)
         {
-#ifdef PICOMITEWEB
-            ProcessWeb(1);
-#endif
-            ProcessBT();
-            FSerror = lfs_dir_read(&lfs, &lfs_dir, &lfs_info);
-            if (FSerror == 0)
-                break;
-            if (FSerror < 0)
-                ErrorCheck(0);
-            int is_dir = (lfs_info.type == LFS_TYPE_DIR && pattern_matching(pp, lfs_info.name, 0, 0));
-            int is_file = (lfs_info.type == LFS_TYPE_REG && pattern_matching(pp, lfs_info.name, 0, 0));
-            if (is_dir || is_file)
+            bool isdir;
+            const char *name;
+            if (FatFSFileSystem)
             {
-                if (!stream && fcnt >= maxfiles)
+                if (FSerror != FR_OK || !fnod.fname[0])
+                    break;
+                name = fnod.fname;
+                isdir = fnod.fattrib & AM_DIR;
+                if (fnod.fattrib & (AM_SYS | AM_HID))
+                    name = NULL;
+                fe->fdate = fnod.fdate;
+                fe->ftime = fnod.ftime;
+                fe->fsize = fnod.fsize;
+            }
+            else
+            {
+                FSerror = lfs_dir_read(&lfs, &lfs_dir, &lfs_info);
+                if (FSerror == 0)
+                    break;
+                if (FSerror < 0)
+                    ErrorCheck(0);
+                name = pattern_matching(pp, lfs_info.name, 0, 0) ? lfs_info.name : NULL;
+                isdir = lfs_info.type == LFS_TYPE_DIR;
+                fe->fdate = fe->ftime = 0;
+                fe->fsize = lfs_info.size;
+                if (name && !isdir)
                 {
-                    FreeMemorySafe((void **)&fptrs);
-                    FreeMemorySafe((void **)&databuf);
-                    lfs_dir_close(&lfs, &lfs_dir);
-                    error("Too many files to list, max %", maxfiles);
+                    WORD dt[2];
+                    char fullfilename[FF_MAX_LFN + 1 + LFS_NAME_MAX + 1];
+                    snprintf(fullfilename, sizeof(fullfilename), "%s/%s", fullpathname[FatFSFileSystem], name);
+                    if (lfs_getattr(&lfs, fullfilename, 'A', dt, 4) == 4)
+                    {
+                        fe->fdate = dt[1];
+                        fe->ftime = dt[0];
+                    }
                 }
-                int namelen = strlen(lfs_info.name);
-                int entrysize = sizeof(fentry) + 1 + namelen + 1;
-                // Keep each record 4-byte aligned to avoid unaligned metadata access faults on RP2040.
-                entrysize = (entrysize + 3) & ~3;
-                if (dbcursor + entrysize > dbend)
+            }
+            if (name)
+            {
+                if (isdir)
                 {
-                    FreeMemorySafe((void **)&fptrs);
-                    FreeMemorySafe((void **)&databuf);
-                    lfs_dir_close(&lfs, &lfs_dir);
-                    error("Not enough memory for file list");
-                }
-                fentry *fe = (fentry *)dbcursor;
-                if (is_dir)
-                {
-                    fe->fn[0] = 'D';
                     fe->fdate = 0xFFFF;
                     fe->ftime = 0xFFFF;
                     fe->fsize = 0;
                 }
-                else
-                {
-                    fe->fn[0] = 'F';
-                    fe->fsize = lfs_info.size;
-                    int dt;
-                    char fullfilename[STRINGSIZE];
-                    strcpy(fullfilename, fullpathname[FatFSFileSystem]);
-                    strcat(fullfilename, "/");
-                    strcat(fullfilename, lfs_info.name);
-                    FSerror = lfs_getattr(&lfs, fullfilename, 'A', &dt, 4);
-                    if (FSerror != 4)
-                    {
-                        fe->fdate = 0;
-                        fe->ftime = 0;
-                    }
-                    else
-                    {
-                        WORD *wp = (WORD *)&dt;
-                        fe->fdate = (WORD)wp[1];
-                        fe->ftime = (WORD)wp[0];
-                    }
-                }
-                memcpy(&fe->fn[1], lfs_info.name, namelen + 1);
+                fe->fn[0] = isdir ? 'D' : 'F';
+                strcpy(&fe->fn[1], name);
                 if (stream)
                 {
                     dirs += FilesEntry(fe, ts, outbuff, &ListCnt);
+                    fcnt++;
                     CheckAbort();
                 }
                 else
-                {
-                    fptrs[fcnt] = fe;
-                    dbcursor += entrysize;
-                }
-                fcnt++;
+                    FilesAdd(&list, fe);
             }
-        }
-    }
-    // Sort the pointer array using qsort
-    files_sortorder = sortorder;
-    if (fcnt > 1 && !stream)
-    {
-        switch (sortorder)
-        {
-        case 0:
-            qsort(fptrs, fcnt, sizeof(fentry *), fentry_cmp_name);
-            break;
-        case 1:
-            qsort(fptrs, fcnt, sizeof(fentry *), fentry_cmp_time);
-            break;
-        case 2:
-            qsort(fptrs, fcnt, sizeof(fentry *), fentry_cmp_size);
-            break;
-        case 3:
-            qsort(fptrs, fcnt, sizeof(fentry *), fentry_cmp_type);
-            break;
-        }
-    }
-    // list the files with a pause every screen full
-    ListCnt = 3;
-    unsigned char noscroll = Option.NoScroll;
-    if ((void *)ReadBuffer != (void *)DisplayNotSet && Option.DISPLAY_CONSOLE)
-        Option.NoScroll = 0;
-    for (i = 0; !stream && i < fcnt; i++)
-    {
+            if (FatFSFileSystem)
+                FSerror = f_findnext(&djd, &fnod);
+            int e = FSerror;
 #ifdef PICOMITEWEB
-        ProcessWeb(1);
+            ProcessWeb(1);
 #endif
-        ProcessBT();
-        dirs += FilesEntry(fptrs[i], ts, outbuff, &ListCnt);
-        // check if it is more than a screen full
-        if (ListCnt >= Option.Height - overlap && i < fcnt)
+            ProcessBT();
+            if (CurrentLinePtr && !stream)
+                routinechecks(); // (a program's sound goes on)
+            FSerror = e;
+        }
+        if (FatFSFileSystem)
+            f_closedir(&djd);
+        else
+            lfs_dir_close(&lfs, &lfs_dir);
+        // list the files with a pause every screen full
+        fentry **fptrs = list.top - list.n;
+        if (list.n > 1)
+            qsort(fptrs, list.n, sizeof(fentry *), fentry_cmp);
+        unsigned char noscroll = Option.NoScroll;
+        if ((void *)ReadBuffer != (void *)DisplayNotSet && Option.DISPLAY_CONSOLE)
+            Option.NoScroll = 0;
+        for (i = 0; i < list.n; i++)
         {
-            unsigned char noscroll = Option.NoScroll;
-            if ((void *)ReadBuffer != (void *)DisplayNotSet && Option.DISPLAY_CONSOLE)
-                Option.NoScroll = 0;
-            clearrepeat();
-            MMPrintString("PRESS ANY KEY ...");
-            Option.NoScroll = noscroll;
-            do
-            {
-                ShowCursor(1);
 #ifdef PICOMITEWEB
-                ProcessWeb(1);
+            ProcessWeb(1);
 #endif
-                ProcessBT();
+            ProcessBT();
+            if (CurrentLinePtr)
                 routinechecks();
-                if (MMAbort)
-                {
-                    FreeMemorySafe((void **)&fptrs);
-                    FreeMemorySafe((void **)&databuf);
-                    if (FatFSFileSystem)
-                        f_closedir(&djd);
-                    else
-                        lfs_dir_close(&lfs, &lfs_dir);
-                    WDTimer = 0; // turn off the watchdog timer
-                    memset(inpbuf, 0, STRINGSIZE);
-                    ShowCursor(false);
-                    FatFSFileSystem = FatFSFileSystemSave;
-                    PromptFont = oldfont;
-                    if (CurrentLinePtr)
-                        RestoreContext(false);
-                    MMAbort = false;
-                    return;
-                    //                        longjmp(mark, 1);
-                }
-                c = -1;
-                if (ConsoleRxBufHead != ConsoleRxBufTail)
-                { // if the queue has something in it
-                    c = ConsoleRxBuf[ConsoleRxBufTail];
-                    ConsoleRxBufTail = (ConsoleRxBufTail + 1) % CONSOLE_RX_BUF_SIZE; // advance the head of the queue
-                }
-            } while (c == -1);
-            ShowCursor(0);
-            MMPrintString("\r                 \r");
-            if (Option.DISPLAY_CONSOLE)
+            fcnt++;
+            dirs += FilesEntry(fptrs[i], ts, outbuff, &ListCnt);
+            // check if it is more than a screen full
+            if (ListCnt >= Option.Height - overlap && (list.more || i < list.n))
             {
-                ClearScreen(gui_bcolour);
-                CurrentX = 0;
-                CurrentY = 0;
+                clearrepeat();
+                MMPrintString("PRESS ANY KEY ...");
+                do
+                {
+                    ShowCursor(1);
+#ifdef PICOMITEWEB
+                    ProcessWeb(1);
+#endif
+                    ProcessBT();
+                    routinechecks();
+                    if (MMAbort)
+                    {
+                        WDTimer = 0; // turn off the watchdog timer
+                        memset(inpbuf, 0, STRINGSIZE);
+                        ShowCursor(false);
+                        FatFSFileSystem = FatFSFileSystemSave;
+                        PromptFont = oldfont;
+                        Option.NoScroll = noscroll;
+                        if (CurrentLinePtr)
+                            CheckAbort(); // (a Ctrl-C ends the program, here as anywhere)
+                        MMAbort = false;
+                        return;
+                    }
+                    c = -1;
+                    if (ConsoleRxBufHead != ConsoleRxBufTail)
+                    { // if the queue has something in it
+                        c = ConsoleRxBuf[ConsoleRxBufTail];
+                        ConsoleRxBufTail = (ConsoleRxBufTail + 1) % CONSOLE_RX_BUF_SIZE; // advance the head of the queue
+                    }
+                } while (c == -1);
+                ShowCursor(0);
+                MMPrintString("\r                 \r");
+                if (Option.DISPLAY_CONSOLE)
+                {
+                    ClearScreen(gui_bcolour);
+                    CurrentX = 0;
+                    CurrentY = 0;
+                }
+                ListCnt = 2;
             }
-            ListCnt = 2;
         }
-    }
+        Option.NoScroll = noscroll;
+        if (list.n)
+            memcpy(list.last, fptrs[list.n - 1], fentry_size(fptrs[list.n - 1]));
+        list.shown = true;
+    } while (list.more);
     // display the summary
     IntToStr(ts, dirs, 10);
     MMPrintString(ts);
@@ -7752,13 +7909,8 @@ void MIPS16 cmd_files(void)
     MMPrintString(ts);
     MMPrintString(" file");
     MMPrintString((fcnt - dirs) == 1 ? "" : "s");
-    FreeMemorySafe((void **)&fptrs);
-    FreeMemorySafe((void **)&databuf);
-    if (FatFSFileSystem)
-        f_closedir(&djd);
-    else
+    if (!FatFSFileSystem)
     {
-        lfs_dir_close(&lfs, &lfs_dir);
         IntToStr(ts, Option.FlashSize - FlashStoreStart - lfs_fs_size(&lfs) * 4096, 10);
         MMPrintString(", ");
         MMPrintString(ts);
@@ -7767,11 +7919,8 @@ void MIPS16 cmd_files(void)
     MMPrintString("\r\n");
     memset(inpbuf, 0, STRINGSIZE);
     FatFSFileSystem = FatFSFileSystemSave;
-    Option.NoScroll = noscroll;
     PromptFont = oldfont;
     ConsoleRedirect = 0;
-    if (CurrentLinePtr && !stream)
-        RestoreContext(false);
     return;
     //        longjmp(mark, 1);
 }
@@ -7892,7 +8041,7 @@ void cmd_autosave(void)
         if (TCPstate)
         {
             for (int i = 0; i < MaxPcb; i++)
-                FreeMemory(TCPstate->buffer_recv[i]);
+                FreeMemorySafe((void **)&TCPstate->buffer_recv[i]);
         }
 #endif
         HeapReleaseForBuffer(); // (the variables are cleared and ClearExternalIO has stopped the interrupts)
@@ -8029,13 +8178,6 @@ readin:;
     SaveProgramToFlash(buf, true, PROGRAM_FLASH);
     ClearSavedVars(); // clear any saved variables
     ClearTempMemory();
-#ifdef PICOMITEWEB
-    if (TCPstate)
-    {
-        for (int i = 0; i < MaxPcb; i++)
-            TCPstate->buffer_recv[i] = GetMemory(TCP_READ_BUFFER_SIZE);
-    }
-#endif
     if (c == F2)
     {
         ClearVars(0, true);
@@ -8159,12 +8301,12 @@ void fun_inputstr(void)
     if (argc != 3)
         SyntaxError();
     ;
-    sret = GetTempStrMemory(); // this will last for the life of the command
     nbr = getint(argv[0], 1, MAXSTRLEN);
     if (*argv[2] == '#')
         argv[2]++;
     fnbr = getinteger(argv[2]);
-    targ = T_STR; // (after the arguments: a function in them, LEN in INPUT$(2 - LEN(a$), #0), sets its own type)
+    sret = GetTempStrMemory(); // this will last for the life of the command
+    targ = T_STR;              // (both after the arguments: a function in them, LEN in INPUT$(2 - LEN(a$), #0), sets its own type, and a string one sret)
     if (fnbr == 0)
     { // accessing the console
         for (i = 1; i <= nbr && kbhitConsole(); i++)
@@ -8940,6 +9082,8 @@ void FlashWriteInit(int region)
 {
     if (region == LIBRARY_FLASH || region == MAXFLASHSLOTS)
         pm_resident_before_library_write();
+    if (region != SAVED_VARS_FLASH)
+        ContinuePoint = NULL; // (the program that CONTINUE would go on with may be the one written)
     for (int i = 0; i < 64; i++)
         MemWord.i32[i] = 0xFFFFFFFF;
     mi8p = 0;
@@ -9355,6 +9499,8 @@ bool FileTry(bool (*fn)(void *), void *arg)
     bool wasopen[MAXOPENFILES + 1];
     int skip = OptionErrorSkip, abort = OptionFileErrorAbort;
     int fs = FatFSFileSystem, fssave = FatFSFileSystemSave;
+    extern uint32_t DefinedSubFunMem;
+    uint32_t call = DefinedSubFunMem; // (a SUB call whose arguments are being read goes on)
     volatile bool ok = false;
     for (int i = 1; i <= MAXOPENFILES; i++)
         wasopen[i] = FileTable[i].com != 0;
@@ -9363,8 +9509,10 @@ bool FileTry(bool (*fn)(void *), void *arg)
     *MMErrMsg = 0;
     OptionFileErrorAbort = 0;
     OptionErrorSkip = 1;
+    DefinedSubFunMem = 0;
     if (setjmp(ErrNext) == 0)
         ok = fn(arg) && MMerrno == 0;
+    DefinedSubFunMem = call;
     for (int i = 1; i <= MAXOPENFILES; i++)
         if (!wasopen[i] && FileTable[i].com != 0)
             ForceFileClose(i);

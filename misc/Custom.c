@@ -108,6 +108,13 @@ uint32_t dma_rx_chan = PIO_RX_DMA;
 uint32_t dma_tx_chan = PIO_TX_DMA;
 uint32_t dma_rx_chan2 = PIO_RX_DMA2;
 uint32_t dma_tx_chan2 = PIO_TX_DMA2;
+/* The fork's PIO DMA is in core/pm_pio_shared.c and keeps the array's address only for a transfer that reloads it:
+   a channel's own address is in the array while it runs. */
+bool MIPS16 DmaKeeps(void) // (Kept, MMBasic.c)
+{
+        return (pm_pio_dma_busy_hw(0) && (Kept(pio_dma_rx_address) || Kept((void *)dma_hw->ch[dma_rx_chan].write_addr))) ||
+               (pm_pio_dma_busy_hw(1) && (Kept(pio_dma_tx_address) || Kept((void *)dma_hw->ch[dma_tx_chan].read_addr)));
+}
 #ifndef PM_PIO_HDMI_NO_MEMORY_SHARE
 uint32_t dma_tx_chan3 = PIO_TX_DMA3;
 #endif
@@ -944,7 +951,7 @@ void MIPS16 cmd_pio(void)
         if (tp)
         {
                 int i;
-                getcsargs(&tp, (MAX_ARG_COUNT * 2) - 1);
+                getcsvalues(&tp, (MAX_ARG_COUNT * 2) - 1);
                 if ((argc & 0x01) == 0)
                         SyntaxError();
                 ;
@@ -963,7 +970,7 @@ void MIPS16 cmd_pio(void)
         if (tp)
         {
                 int i = 6;
-                getcsargs(&tp, (MAX_ARG_COUNT * 2) - 1);
+                getcsvalues(&tp, (MAX_ARG_COUNT * 2) - 1);
                 if ((argc & 0x01) == 0)
                         SyntaxError();
                 ;
@@ -983,33 +990,20 @@ void MIPS16 cmd_pio(void)
         tp = checkstring(cmdline, (unsigned char *)"DMA RX");
         if (tp)
         {
-                getcsargs(&tp, 13);
+                getcsvaluesbut(&tp, 13, ARG_WORD(0) | ARG_WORD(4) | ARG_LEAVE(3));
                 if (pm_resident_dma_owned(0)) error("PIO DMA RX owned by resident C");
                 if (pm_pio_dma_is_c_hw(0)) error("PIO DMA RX owned by C program");
                 if (checkstring(argv[0], (unsigned char *)"OFF"))
                 {
-                        dma_hw->abort = ((1u << dma_rx_chan2) | (1u << dma_rx_chan));
-                        if (dma_channel_is_busy(dma_rx_chan))
-                                dma_channel_abort(dma_rx_chan);
-                        if (dma_channel_is_busy(dma_rx_chan2))
-                                dma_channel_abort(dma_rx_chan2);
+                        DMAPairStop(dma_rx_chan, dma_rx_chan2);
+                        DMAinterruptRX = NULL; // (its SUB is for a transfer that ends)
                         return;
-                }
-                if (DMAinterruptRX || dma_channel_is_busy(dma_rx_chan) || dma_channel_is_busy(dma_rx_chan2))
-                {
-                        dma_hw->abort = ((1u << dma_rx_chan2) | (1u << dma_rx_chan));
-                        if (dma_channel_is_busy(dma_rx_chan))
-                                dma_channel_abort(dma_rx_chan);
-                        if (dma_channel_is_busy(dma_rx_chan2))
-                                dma_channel_abort(dma_rx_chan2);
                 }
                 if (argc < 7)
                         SyntaxError();
                 ;
                 int pior = getPIOblock(argv[0]);
                 int sm = getint(argv[2], 0, 3);
-                dma_rx_pio = pior;
-                dma_rx_sm = sm;
                 /* Unsigned (Gerad, 7.00.00 review C7): as an int, a count of &H20000000 or more shifted by the
                    transfer size passed the array test below as negative or 0, and the DMA wrote past the array. Any
                    count stays allowed - a ring, or a transfer size of 1, never leaves the array, whatever the count
@@ -1021,17 +1015,16 @@ void MIPS16 cmd_pio(void)
                         error("Count must be up to @H\\, or @H\\", '&', (int64_t)0x0FFFFFFF, '&', (int64_t)0xFFFFFFFF); // (& is a float in error())
 #endif
                 uint32_t s_nbr = nbr;
-                uint32_t *a1int;
                 int64_t *aint = NULL;
+                char *interrupt = NULL;
                 int toarraysize = parseintegerarray(argv[6], &aint, 4, 1, dims, true, NULL);
                 RequireGlobal(aint); // DMA uses it after the command returns
-                a1int = (uint32_t *)aint;
+                uint32_t *a1int = (uint32_t *)aint;
                 if (argc >= 9 && *argv[8])
                 {
                         if (nbr == 0)
-                                error("Interrupt incopmpatible with continuous running");
-                        pm_pio_register_basic_dma_hw(0, (char *)GetIntAddress(argv[8]));
-                        IntReady.poll |= INT_POLL_SCAN;
+                                error("Interrupt incompatible with continuous running");
+                        interrupt = (char *)GetIntAddress(argv[8]);
                 }
                 int dmasize = DMA_SIZE_32;
                 if (argc >= 11 && *argv[10])
@@ -1049,6 +1042,7 @@ void MIPS16 cmd_pio(void)
                 if (s_nbr && argc != 13) {
                         pm_pio_dma_transfer_hw(0, pior, sm, a1int,
                                 (size_t)toarraysize * 8u, nbr, 8u << dmasize, 0);
+                        pm_pio_register_basic_dma_hw(0, interrupt); // (NULL too, or the one before's was called for this transfer)
                         return;
                 }
                 if (argc != 13)
@@ -1067,50 +1061,38 @@ void MIPS16 cmd_pio(void)
                                 (size_t)toarraysize * 8u, size,
                                 8u << dmasize, 0, 0);
                 }
+                pm_pio_register_basic_dma_hw(0, interrupt); // (NULL too, or the one before's was called for this transfer)
                 return;
         }
 
         tp = checkstring(cmdline, (unsigned char *)"DMA TX");
         if (tp)
         {
-                getcsargs(&tp, 13);
+                getcsvaluesbut(&tp, 13, ARG_WORD(0) | ARG_WORD(4) | ARG_LEAVE(3));
                 if (pm_resident_dma_owned(1)) error("PIO DMA TX owned by resident C");
                 if (pm_pio_dma_is_c_hw(1)) error("PIO DMA TX owned by C program");
                 if (checkstring(argv[0], (unsigned char *)"OFF"))
                 {
-                        dma_hw->abort = ((1u << dma_tx_chan2) | (1u << dma_tx_chan));
-                        if (dma_channel_is_busy(dma_tx_chan))
-                                dma_channel_abort(dma_tx_chan);
-                        if (dma_channel_is_busy(dma_tx_chan2))
-                                dma_channel_abort(dma_tx_chan2);
+                        DMAPairStop(dma_tx_chan, dma_tx_chan2);
+                        DMAinterruptTX = NULL; // (its SUB is for a transfer that ends)
                         return;
-                }
-                if (DMAinterruptTX || dma_channel_is_busy(dma_tx_chan) || dma_channel_is_busy(dma_tx_chan2))
-                {
-                        dma_hw->abort = ((1u << dma_tx_chan2) | (1u << dma_tx_chan));
-                        if (dma_channel_is_busy(dma_tx_chan))
-                                dma_channel_abort(dma_tx_chan);
-                        if (dma_channel_is_busy(dma_tx_chan2))
-                                dma_channel_abort(dma_tx_chan2);
                 }
                 if (argc < 7)
                         SyntaxError();
 
                 int pior = getPIOblock(argv[0]);
                 int sm = getint(argv[2], 0, 3);
-                dma_tx_pio = pior;
-                dma_tx_sm = sm;
                 uint32_t nbr = getint(argv[4], 0, 0xFFFFFFFF);
 #ifdef rp2350
                 if (nbr > 0x0FFFFFFF && nbr != 0xFFFFFFFF) // (the top 4 bits are the RP2350's count mode: see DMA RX)
                         error("Count must be up to @H\\, or @H\\", '&', (int64_t)0x0FFFFFFF, '&', (int64_t)0xFFFFFFFF); // (& is a float in error())
 #endif
 
-                uint32_t *a1int;
                 int64_t *aint = NULL;
                 int toarraysize = parseintegerarray(argv[6], &aint, 4, 1, dims, true, NULL);
                 RequireGlobal(aint); // DMA uses it after the command returns
-                a1int = (uint32_t *)aint;
+                uint32_t *a1int = (uint32_t *)aint;
+                char *interrupt = NULL;
 
                 // Get optional size parameter (argc == 13)
                 uint32_t size = 0;
@@ -1177,8 +1159,7 @@ void MIPS16 cmd_pio(void)
                 {
                         if (ring_mode || continuous_retrigger)
                                 error("Interrupt incompatible with continuous running");
-                        pm_pio_register_basic_dma_hw(1, (char *)GetIntAddress(argv[8]));
-                        IntReady.poll |= INT_POLL_SCAN;
+                        interrupt = (char *)GetIntAddress(argv[8]);
                 }
 
                 // Validate buffer alignment and size
@@ -1186,7 +1167,7 @@ void MIPS16 cmd_pio(void)
                 {
                         // Check alignment based on transfer size
                         uint32_t alignment = (1 << dmasize); // 1, 2, or 4 bytes
-                        if ((uint32_t)a1int & (alignment - 1))
+                        if ((uint32_t)aint & (alignment - 1))
                                 error("Data alignment error");
 
                         // Validate buffer is large enough
@@ -1197,7 +1178,7 @@ void MIPS16 cmd_pio(void)
                 {
                         // Check ring buffer alignment - must align to ring size
                         uint32_t ring_bytes = size << dmasize;
-                        if ((uint32_t)a1int & (ring_bytes - 1))
+                        if ((uint32_t)aint & (ring_bytes - 1))
                                 error("Data alignment error");
 
                         // Validate buffer is large enough for ring
@@ -1211,21 +1192,24 @@ void MIPS16 cmd_pio(void)
                                 StandardError(17);
                 }
 
+                // (the transfer before this one ends in pm_pio_dma_*_hw, core/pm_pio_shared.c, once nothing is wrong)
                 // Configure primary DMA channel
                 if (!ring_mode && !continuous_retrigger) {
                         pm_pio_dma_transfer_hw(1, pior, sm, a1int,
                                 (size_t)toarraysize * 8u, nbr, 8u << dmasize, 0);
+                        pm_pio_register_basic_dma_hw(1, interrupt); // (NULL too, or the one before's was called for this transfer)
                         return;
                 }
                 pm_pio_dma_cyclic_hw(1, pior, sm, a1int,
                         (size_t)toarraysize * 8u, nbr,
                         8u << dmasize, ring_mode, 0);
+                pm_pio_register_basic_dma_hw(1, interrupt); // (NULL too, or the one before's was called for this transfer)
                 return;
         }
         tp = checkstring(cmdline, (unsigned char *)"INTERRUPT");
         if (tp)
         {
-                getcsargs(&tp, 7);
+                getcsvaluesbut(&tp, 7, ARG_WORD(2) | ARG_WORD(3));
                 if ((argc & 0x01) == 0)
                         SyntaxError();
                 ;
@@ -1234,14 +1218,15 @@ void MIPS16 cmd_pio(void)
                 ;
                 int pior = getPIOblock(argv[0]);
                 int sm = getint(argv[2], 0, 3);
+                char *rx = pioRXinterrupts[sm][pior], *tx = pioTXinterrupts[sm][pior];
                 if (*argv[4])
-                    pm_pio_register_basic_fifo_hw(pior, sm, 0,
-                        checkstring(argv[4], (unsigned char *)"0") ? NULL :
-                        (char *)GetIntAddress(argv[4]));
+                        rx = checkstring(argv[4], (unsigned char *)"0") ? NULL : (char *)GetIntAddress(argv[4]);
                 if (argc == 7)
-                    pm_pio_register_basic_fifo_hw(pior, sm, 1,
-                        checkstring(argv[6], (unsigned char *)"0") ? NULL :
-                        (char *)GetIntAddress(argv[6]));
+                        tx = checkstring(argv[6], (unsigned char *)"0") ? NULL : (char *)GetIntAddress(argv[6]);
+                if (*argv[4])
+                        pm_pio_register_basic_fifo_hw(pior, sm, 0, rx);
+                if (argc == 7)
+                        pm_pio_register_basic_fifo_hw(pior, sm, 1, tx);
                 return;
         }
         tp = checkstring(cmdline, (unsigned char *)"READ");
@@ -2742,7 +2727,6 @@ void fun_json(void)
         const cJSON *root = NULL;
         void *ptr1 = NULL;
         char *p;
-        sret = GetTempStrMemory();
         int64_t *dest = NULL;
         MMFLOAT tempd;
         int i, j, k;
@@ -2750,7 +2734,7 @@ void fun_json(void)
         getcsargs(&ep, 3);
         if (argc != 3)
                 StandardError(2);
-        char *a = GetTempStrMemory();
+        char *a = GetTempStrMemory(); // the result (sret, set at the end, as the arguments change it)
         ptr1 = findvar(argv[0], V_FIND | V_EMPTY_OK);
         CHECK_STRUCT_MEMBER_ARRAY(); // Struct member arrays not supported here
         if (VREC(g_VarIndex)->type & T_INT)
@@ -2890,11 +2874,8 @@ void fun_json(void)
                 int64_t tempint;
                 tempint = root->valueint;
                 json_arena_reset();
-                if (tempint)
-                        strcpy((char *)sret, "true");
-                else
-                        strcpy((char *)sret, "false");
-                sret = CtoM(sret);
+                strcpy(a, tempint ? "true" : "false");
+                sret = CtoM((unsigned char *)a);
                 targ = T_STR;
                 return;
         }

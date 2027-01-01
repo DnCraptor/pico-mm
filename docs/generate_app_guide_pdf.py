@@ -20,7 +20,7 @@ NAME = 'PicoMite App User Guide'
 SUBTITLE = ('The programs that come with the PicoMitePC3, PicoMiteHDMIUSB, PicoMiteHDMIUSBWEB, PicoMitePicoCalc and '
             'WebMiteRP2350USB firmware')
 FIRMWARE = 'For firmware V8.00.00b5 and later'
-DATE = '28 December 2026'
+DATE = '31 December 2026'
 AUTHOR = 'Peter Mather'
 URL = 'https://github.com/UKTailwind/PicoMite'
 
@@ -28,9 +28,9 @@ FRONT = [
     ('About This Guide',
      'This guide is for anyone using the programs that come with the PicoMitePC3, PicoMiteHDMIUSB, '
      'PicoMiteHDMIUSBWEB, PicoMitePicoCalc and WebMiteRP2350USB firmware: '
-     'MicroPython, Doom, Heretic, Hexen, the NES, BBC Micro, ZX Spectrum, ZX81, Commodore 64, Apple //e, TRS-80, Jupiter Ace, Dragon, MSX, Acorn Atom and Acorn Electron emulators, a player for Amiga 500 disks, CP/M, '
+     'MicroPython, Doom, Heretic, Hexen, the NES, Game Boy, BBC Micro, ZX Spectrum, ZX81, Commodore 64, Apple //e, TRS-80, Jupiter Ace, Dragon, MSX, Acorn Atom and Acorn Electron emulators, a player for Amiga 500 disks, CP/M, '
      'ScummVM, curl, '
-     'the internet radio, The Maximite Orchestra, text to speech, '
+     'the internet radio, The Maximite Orchestra, text to speech, printing, TrueType fonts, '
      'zip, unzip, '
      'gzip, tar, '
      'and the '
@@ -43,7 +43,7 @@ FRONT = [
      'Questions should be raised on the Back Shed forum ( http://www.thebackshed.com/forum/Microcontrollers ), '
      'and problems with the programs reported as issues of the repository above.'),
     ('Copyright',
-     'This guide is copyright 2026 Peter Mather and is distributed under a Creative Commons '
+     'This guide is copyright 2026-2027 Peter Mather and is distributed under a Creative Commons '
      'Attribution-NonCommercial-ShareAlike 3.0 Australia license (CC BY-NC-SA 3.0), as the PicoMite User Manual is. '
      'The programs have their own licences (see Appendix A).'),
 ]

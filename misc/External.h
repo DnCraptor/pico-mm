@@ -401,6 +401,8 @@ extern MMFLOAT ADCscale[4], ADCbottom[4];
  * ============================================================================ */
 void ClearExternalIO(void);
 void UserInterruptsOff(void);
+void ADCStop(void);
+void DMAPairStop(int a, int b);
 void initExtIO(void);
 void ExtCfg(int pin, int cfg, int option);
 void ExtSet(int pin, int val);
@@ -504,7 +506,7 @@ void PicoCalcFixed(void);         // the build's fixed settings (core/MM_Misc.c)
 int codemap(int pin);
 int codecheck(unsigned char *line);
 int getpinarg(unsigned char *arg);
-extern int g_pinarg_result;
+int pinnumber(unsigned char *arg, bool check);
 
 #endif /* EXTERNAL_HEADER */
 #endif /* !defined(INCLUDE_COMMAND_TABLE) && !defined(INCLUDE_TOKEN_TABLE) */

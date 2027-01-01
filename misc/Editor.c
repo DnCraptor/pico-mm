@@ -597,32 +597,7 @@ void edit(unsigned char *cmdline, bool cmdfile)
         SyntaxError();
     ;
     if (!cmdfile)
-    {
-        SaveContext();
-        ClearVars(0, FALSE);
-        /* ClearVars only releases user-variable allocations.  When a
-         * sizeable program is in ProgMemory (e.g. ~50KB) PrepareProgram
-         * has also allocated the IF/ELSE jump table (iftab), structure
-         * type definitions (g_structtbl[], if STRUCTENABLED) and on
-         * OPTION PROFILING ON the perf counter arrays - all top-down
-         * GetMemory pages that ClearVars does not touch.  On the
-         * RP2040 VGA build the heap is only 100KB and EDIT_BUFFER_SIZE
-         * is ~96KB (bottom-up, contiguous), so any top-down occupancy
-         * is fatal.  Release them explicitly here; SaveContext has
-         * already snapshotted MMHeap + mmap so RestoreContext at exit
-         * will reinstate the bytes and every C-side pointer.           */
-        IfTableFree();
-#ifdef STRUCTENABLED
-        for (int i = 0; i < MAX_STRUCT_TYPES; i++)
-        {
-            if (g_structtbl[i] != NULL)
-                FreeMemorySafe((void **)&g_structtbl[i]);
-        }
-        g_structcnt = 0;
-#endif
-        ProfilingFree();
-        UserInterruptsOff();
-    }
+        ContextTake(); // (an error from here on puts the variables back)
 #ifdef PICOMITEVGA
     modmode = false;
     editactive = 1;
@@ -837,11 +812,11 @@ void edit(unsigned char *cmdline, bool cmdfile)
         if (ExistsFile(filename))
         {
             int fnbr1;
-            fnbr1 = FindFreeFileNbr();
             fsize = FileSize(filename);
-            BasicFileOpen(filename, fnbr1, FA_READ);
             if (fsize > edit_buff_size - 10)
                 StandardError(29);
+            fnbr1 = FindFreeFileNbr();
+            BasicFileOpen(filename, fnbr1, FA_READ);
             char *q = (char *)EdBuff;
             /* Every line goes into the buffer ending in '\n', as a program's
                do above, and the last one's is erased below: a last line with
@@ -960,6 +935,7 @@ void cmd_edit(void)
 }
 void cmd_editfile(void)
 {
+    THREADS_NONE(); // (another thread would go on at a question of the editor's, with no variables)
     edit(cmdline, FALSE);
 }
 
@@ -6980,6 +6956,35 @@ static void EdRedraw(void)
     }
 }
 
+/* A click (a mouse's, a terminal's or a tap): the cursor to the character in column x of row y. The cursor's own line
+   may be scrolled sideways (End on a long line): it goes back to its start as the cursor leaves it, or it stayed drawn
+   scrolled and the cursor went as many characters too far along the line clicked. */
+static void EdClick(int x, int y)
+{
+    if (y != cury && edx != 0)
+    {
+        edx = 0;
+        SCursor(0, cury);
+        printLine(edy + cury);
+    }
+    while (*txtp != 0 && y > cury) // assume we have to move down the screen
+        if (*txtp++ == '\n')
+            cury++;
+    while (txtp != EdBuff && y < cury) // assume we have to move up the screen
+        if (*--txtp == '\n')
+            cury--;
+    while (txtp != EdBuff && *(txtp - 1) != '\n')
+        txtp--; // move to the beginning of the line
+    // x is a screen column; the character under it is at absolute column edx+x once the line has scrolled.
+    for (curx = 0; curx < edx + x && *txtp && *txtp != '\n'; curx++)
+        txtp++; // now position on the x axis (absolute column)
+    curx -= edx; // convert back to a screen-relative column
+    if (curx < 0)
+        curx = 0;
+    PositionCursor(txtp);
+    PrintStatus(); // the line/column readout moved too
+}
+
 void FullScreenEditor(int xx, int yy, char *fname, int edit_buff_size, bool cmdfile)
 {
     int c = -1, i;
@@ -7114,24 +7119,7 @@ void FullScreenEditor(int xx, int yy, char *fname, int edit_buff_size, bool cmdf
                     if (lastx1 >= 0 && lastx1 < VWidth && lasty1 >= 0 && lasty1 < VHeight)
                     { // c == ' ' means mouse down and no shift, ctrl, etc
                         ShowCursor(false);
-                        // first position on the y axis
-                        while (*txtp != 0 && lasty1 > cury) // assume we have to move down the screen
-                            if (*txtp++ == '\n')
-                                cury++;
-                        while (txtp != EdBuff && lasty1 < cury) // assume we have to move up the screen
-                            if (*--txtp == '\n')
-                                cury--;
-                        while (txtp != EdBuff && *(txtp - 1) != '\n')
-                            txtp--; // move to the beginning of the line
-                        // lastx1 is a screen column; the character under it is at
-                        // absolute column edx+lastx1 once the line has scrolled.
-                        for (curx = 0; curx < edx + lastx1 && *txtp && *txtp != '\n'; curx++)
-                            txtp++; // now position on the x axis (absolute column)
-                        curx -= edx; // convert back to a screen-relative column
-                        if (curx < 0)
-                            curx = 0;
-                        PositionCursor(txtp);
-                        PrintStatus();
+                        EdClick(lastx1, lasty1);
                         ShowCursor(true);
 #ifdef HDMI
                         if (FullColour)
@@ -7216,23 +7204,7 @@ void FullScreenEditor(int xx, int yy, char *fname, int edit_buff_size, bool cmdf
                         tap_row >= 0 && tap_row < VHeight)
                     {
                         ShowCursor(false);
-                        while (*txtp != 0 && tap_row > cury)
-                            if (*txtp++ == '\n')
-                                cury++;
-                        while (txtp != EdBuff && tap_row < cury)
-                            if (*--txtp == '\n')
-                                cury--;
-                        while (txtp != EdBuff && *(txtp - 1) != '\n')
-                            txtp--;
-                        // tap_col is a screen column; the character under it is at
-                        // absolute column edx+tap_col once the line has scrolled.
-                        for (curx = 0; curx < edx + tap_col && *txtp && *txtp != '\n'; curx++)
-                            txtp++; // now position on the x axis (absolute column)
-                        curx -= edx; // convert back to a screen-relative column
-                        if (curx < 0)
-                            curx = 0;
-                        PositionCursor(txtp);
-                        PrintStatus();
+                        EdClick(tap_col, tap_row);
                         ShowCursor(true);
                     }
                 }
@@ -7713,24 +7685,7 @@ void FullScreenEditor(int xx, int yy, char *fname, int edit_buff_size, bool cmdf
                     }
                     else if (c == ' ' && x >= 0 && x < VWidth && y >= 0 && y < VHeight)
                     { // c == ' ' means mouse down and no shift, ctrl, etc
-                        // first position on the y axis
-                        while (*txtp != 0 && y > cury) // assume we have to move down the screen
-                            if (*txtp++ == '\n')
-                                cury++;
-                        while (txtp != EdBuff && y < cury) // assume we have to move up the screen
-                            if (*--txtp == '\n')
-                                cury--;
-                        while (txtp != EdBuff && *(txtp - 1) != '\n')
-                            txtp--; // move to the beginning of the line
-                        // x is a screen column; the character under it is at
-                        // absolute column edx+x once the line has scrolled.
-                        for (curx = 0; curx < edx + x && *txtp && *txtp != '\n'; curx++)
-                            txtp++; // now position on the x axis (absolute column)
-                        curx -= edx; // convert back to a screen-relative column
-                        if (curx < 0)
-                            curx = 0;
-                        PositionCursor(txtp);
-                        PrintStatus(); // the line/column readout moved too
+                        EdClick(x, y);
                     }
                     break;
                 }
@@ -7849,7 +7804,7 @@ void FullScreenEditor(int xx, int yy, char *fname, int edit_buff_size, bool cmdf
 #ifdef MMBASIC_FM
                     fm_edit_wants_run = (fm_exit_key == F2 || fm_exit_key == CTRLKEY('W')) ? 1 : 0;
 #endif
-                    RestoreContext(false);
+                    ContextBack();
                     return;
                 }
                 if (fname && (c == F2 || c == CTRLKEY('W')))
@@ -8220,6 +8175,8 @@ void MarkMode(unsigned char *cb, unsigned char *buf)
 #ifdef PICOMITEVGA
     int fontinc = gui_font_width / 8;
 #endif
+    if (edx != 0)
+        printScreen(); // (here every line is scrolled as the cursor's: only that one was, by End on a long line)
     PrintFunctKeys(MARK);
     oldmark = mark = txtp;
     txtpx = oldx = curx;

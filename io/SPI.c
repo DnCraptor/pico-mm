@@ -182,7 +182,7 @@ void cmd_spi(void)
 
     { // start a new block for getcsargs()
         int mode;
-        getcsargs(&p, 5);
+        getcsvalues(&p, 5);
         if (argc < 3)
             StandardError(2);
         mode = getinteger(argv[2]);
@@ -300,7 +300,7 @@ void cmd_spi2(void)
 
     { // start a new block for getcsargs()
         int mode;
-        getcsargs(&p, 5);
+        getcsvalues(&p, 5);
         if (argc < 3)
             StandardError(2);
         mode = getinteger(argv[2]);

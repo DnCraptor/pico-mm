@@ -98,13 +98,16 @@ extern "C"
    /* +272 KB (2026-10-30): TinyCC (RUN "file.c", TCC, C CSUBs, <picomite/...>,
       ~250 KB of flash).  Not linked here: estimated from the builds that were
       (243-254 KB over their old offsets), so the link check may ask for more. */
-#define FLASH_TARGET_OFFSET (2128 * 1024)
+   /* +32 KB (2026-12-31, fork RC12): upstream's TrueType fonts and the rest of its RC11 end the firmware at 2132.0 KB,
+      4 KB over 2128. The program is 8 KB smaller to pay for it (MAX_PROG_SIZE below), so the system areas still end
+      at 3060 KB, below the 16 MB map's 3 MB. The options move: they, the slots and the program start again. */
+#define FLASH_TARGET_OFFSET (2160 * 1024)
    /* 108 KB: the SRAM heap the review's budget gives with the full 153600-byte
       pool (4.2 KB of RAM margin left for the stack); the boot-time resize for
       800x600, 848x480 and 800x480 takes its pool from this, as on HDMIUSB. */
 #define HEAP_MEMORY_SIZE (104 * 1024)
-#define MAX_PROG_SIZE (228 * 1024) // Four 228 KiB regions keep the system flash below 3 MiB
-#define MagicKey 0x7C3B11E3
+#define MAX_PROG_SIZE (220 * 1024) // Four 220 KiB regions keep the system flash below 3 MiB (228 until fork RC12)
+#define MagicKey 0x7C3B11E4
 #elif defined(PICOMITEHDMIBTH)
    /* HDMIBTH: HDMIUSB-style display stack + CYW43 wireless + BLE HID
       host. The CYW43 firmware blob (~220 KB linked via the IS_BTH
@@ -344,6 +347,10 @@ extern "C"
 #ifdef PM_PIO_HDMI
 /* Seven planar lines and SIO tables; leave margin for the larger core1 stack. */
 #define HEAP_MEMORY_SIZE (176 * 1024)
+#elif defined(MURMULATOR_RP2350_VGA222)
+/* -4 KB (2026-12-31, fork RC12): the RGB222 scanout's lines left 16 bytes of RAM in RC11, and upstream's RC11 does not
+   link with that. 3.5 KB of RAM margin is left now. MAX_PROG_SIZE is pinned, so the flash layout stays. */
+#define HEAP_MEMORY_SIZE (224 * 1024)
 #else
 #define HEAP_MEMORY_SIZE (228 * 1024)
 #endif
@@ -1411,7 +1418,7 @@ extern "C"
    /* ============================================================================
     * External variables
     * ============================================================================ */
-   extern const char *overlaid_functions[];
+   extern const char *const overlaid_functions[];
 
 #ifdef __cplusplus
 }

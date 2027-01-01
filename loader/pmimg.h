@@ -3,7 +3,7 @@
  * and the table of firmware services it uses. The firmware (misc/Loader.c) and the SDK (tools/sdk) are both built
  * from this file.
  *
- * MIT License. Copyright (c) 2026 Peter Mather.
+ * MIT License. Copyright (c) 2026-2027 Peter Mather.
  *
  * Permission is hereby granted, free of charge, to any person obtaining a copy of this file, to deal in it without
  * restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense,
@@ -335,6 +335,12 @@ struct cmm2_services {
                                                   it is a certificate, -114 while a TLS handle is open */
     int      (*sock_tls)(int h, const char *host);   /* TCP handle h, before sock_connect, made TLS to host: its name,
                                                   for SNI and for the certificate's check. -22 with no bundle */
+    /* the screen saved (after 8.00.00RC9: check size first; the Colour Maximite 2's version 10) */
+    int      (*gfx_save)(const char *name);    /* the screen to a file, as SAVE PNG saves it, or as SAVE IMAGE does if
+                                                  the name ends in .BMP, in the colours it shows (video_palette's
+                                                  too): 0, -3 a name too long or with a quote in it, or -4, io_error()
+                                                  saying why. Its memory is MMBasic's heap, about 45 KB while it
+                                                  saves; nothing polls the program meanwhile (sound goes on) */
 };
 
 #define CMM2_PIN_OFF     0                     /* pin_setup's modes */

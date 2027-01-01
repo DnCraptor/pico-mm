@@ -848,6 +848,7 @@ typedef struct
     int lk; // 1 + where the last RC_LK's constant starts, 0: none (see RBCvif)
     int calls, ncall; // a FUNCTION call may compile here (LET, IF, INC); how many did (see RBFcall), RND's
                       // too: no SHADOW check of a statement with one, which the text would make again
+#define RB_NFCALL 0x10000 // (in ncall: a FUNCTION call among them)
     int gbits;        // what the calls need of OPTION DEFAULT: RBFinish's guard (see RBFcall)
     unsigned used;    // the binds met since it was cleared (bit j: bind j), and
     unsigned opt;     // those that may be unbound at the start (RBPartCheck)
@@ -2157,7 +2158,7 @@ static int RBFcall(rbcx_t *x, unsigned char **pp, int *op)
     RBOp(x, (fn + symbolsize(*fn) + (suf ? 1 : 0) - fn) | ((fn - def) << 8), 0); // the result's name, for findvar
     RBOp(x, astype, 0);
     RBParamOps(x, &pr);
-    x->ncall++;
+    x->ncall |= RB_NFCALL;
     *pp = RBNextOp(q, op);
     return ftype;
 }
@@ -2472,6 +2473,15 @@ static int RBLocalNames(unsigned char *entry, unsigned char *cmdl, uint16_t *off
         }
         while (q < ae && *q != tokenAS && *q != tokenEQUAL)
             q++; // (LENGTH n, which findvar reads too)
+        if (q < ae && *q == tokenAS)
+        {
+            tp = q + 1;
+            skipspace(tp);
+            tp = CheckIfTypeSpecified(tp, &i, true);
+            skipspace(tp);
+            if (checkstring(tp, (unsigned char *)"LENGTH"))
+                return 0; // AS STRING LENGTH n: cmd_dim's
+        }
         val[n] = NULL;
         for (tp = q; tp < ae && *tp != tokenEQUAL; tp++)
             ; // the = of a value, after an AS type too (cmd_dim looks for it after the type)
@@ -2600,6 +2610,18 @@ static int RBCompileStatic(unsigned char *entry, unsigned char *cmdl, uint16_t *
     int n, i, arr[RB_MAXLOCALN];
     if ((n = RBLocalNames(entry, cmdl, off, val, vend, arr)) == 0)
         return 0;
+    for (i = 0; i < n; i++)
+    { // bounds or a LENGTH with a FUNCTION in them are cmd_dim's: it works them out once (DimNumbers), findvar for each look-up.
+      // So are those too long for the hidden name as text
+        unsigned char buf[STRINGSIZE], name[STATICNAMELEN];
+        int len = off[2 * i + 1] - off[2 * i];
+        if (len >= STRINGSIZE)
+            return 0;
+        memcpy(buf, entry + off[2 * i], len);
+        buf[len] = 0;
+        if (CallsFunction(buf, E_END) || SymExpand(name, buf, len, STATICNAMELEN - 2 - MAXVARLEN) < 0)
+            return 0;
+    }
     memset(&x, 0, sizeof(x));
     x.entry = entry;
     RBOp(&x, RC_STATIC | (n << 8), 0);
@@ -2943,6 +2965,9 @@ static int RBCompileIf(unsigned char *entry, unsigned char *base, uint32_t libbi
             c2 = q;
             if ((t2 = RBEvaluate(&x, &q)) == 0)
                 return 0;
+            if (x.ncall & RB_NFCALL)
+                return 0; // a FUNCTION called in the chain can give ON ERROR SKIP: an error then goes on at the arm
+                          // whose condition it was in, which only cmd_if knows (RBCallFun's nextstmt: the first arm)
             skipspace(q);
             if (*q != tokenTHEN)
                 return 0; // "IF without THEN": the text path's
@@ -3853,9 +3878,10 @@ static void RBCompile(rbheader_t *h)
    (the statement after THEN, say), one outside the images, and the END of an
    image go back to the text loop, after the pending tail.
 
-   The executor's position is in locals.  ON ERROR SKIP's setjmp is armed in
-   RBExecSkip's own frame, so its longjmp returns there and RunStream's
-   registers come back through an ordinary return.  A FUNCTION called in a
+   The executor's position is in locals.  An error under ON ERROR SKIP goes to
+   the setjmp of the ExecuteProgram that called RunStream (30 December 2026:
+   it was RBExecSkip's own, and an error in the tail went to a frame that
+   had returned), which runs the tail and comes in again at nextstmt.  A FUNCTION called in a
    statement runs its body in a nested ExecuteProgram and so a nested
    RunStream, with a frame of its own.
    --------------------------------------------------------------------------- */
@@ -3894,6 +3920,7 @@ extern int TraceBuffIndex;
 extern uint32_t g_perf_usercmd_count;
 extern uint32_t DefinedSubFunMem;       // MMBasic.c: a call's arguments are being processed
 extern int DefinedSubFunLocalIndex;     // MMBasic.c: g_LocalIndex when it started
+extern int SkipLevels;                  // MMBasic.c: what an error that is skipped puts back
 #define PERF_CMDTOKEN_MAX 1024 // as in MMBasic.c
 
 /* V4: the record a loop's body starts at, so that its NEXT or LOOP goes back
@@ -4327,10 +4354,10 @@ static __attribute__((noinline)) int RBCallFun(const uint16_t *pc, int np, union
     g_current_sub_idx = idx;
 #endif
     RBMakeParams(def, pc + 5, np, slot, val, callers);
-    DefinedSubFunMem = 0;
     memcpy(nm, def + (pc[3] >> 8), pc[3] & 0xFF);
     nm[pc[3] & 0xFF] = 0;
     tp = findvar(nm, pc[4] | V_FIND | V_DIM_VAR | V_LOCAL | V_EMPTY_OK | V_FUNCT); // the result
+    DefinedSubFunMem = 0; // (only here: findvar's error must unwind the call too)
     ftype = VREC(g_VarIndex)->type;
     savenext = nextstmt; // the globals the command that made the call uses
     savetoken = cmdtoken;
@@ -4339,7 +4366,11 @@ static __attribute__((noinline)) int RBCallFun(const uint16_t *pc, int np, union
     CurrentLinePtr = callers;
     cmdline = savecmdline;
     cmdtoken = savetoken;
-    nextstmt = savenext;
+    // Under ON ERROR SKIP, which the body can have given, an error in the rest of the statement goes on from nextstmt
+    // (ExecuteProgram): the statement's end.  A compiled statement leaves nextstmt at its start, or not set at all by
+    // the first one after RunStream was entered, and it ran again, or the caller's program ran in this one's place.
+    // A statement that is not in error does not read it (L_END and jumped: in RBRun).
+    nextstmt = OptionErrorSkip ? RBImage(RBKeyAt(r)) + (r[RB_HDR(r) - 1] >> 8) : savenext;
     if (ftype & T_NBR)
         res->f = *(MMFLOAT *)tp;
     else
@@ -4478,6 +4509,8 @@ extern char CMM1; // Draw.c: OPTION LEGACY
 RBSPLICETEXT unsigned char *RBSpliceValue(unsigned char *p, MMFLOAT *fa, long long int *ia, unsigned char **sa, int *ta)
 {
     unsigned char k = p[1];
+    if (k == T_WORKEDOUT)
+        return WorkedOut(p, fa, ia, sa, ta);
     if (RBSplice == NULL)
         SyntaxError(); // (never met in program text: tokenise makes control characters spaces)
     if (k >= 'a')
@@ -4607,7 +4640,7 @@ static __attribute__((noinline)) const uint16_t *RBLocal(unsigned char *e, const
 // raise a type error or "Invalid here" (its own, then).
 static __attribute__((noinline)) const uint16_t *RBStatic(unsigned char *e, unsigned int nw, const uint16_t *off, unsigned int w)
 {
-    unsigned char buf[STRINGSIZE], VarName[(MAXVARLEN * 2) + 1], *q;
+    unsigned char buf[STRINGSIZE], VarName[STATICNAMELEN], *q;
     int n = w >> 8, implied, type, i, len, idx[RB_MAXLOCALN], types[RB_MAXLOCALN];
     if (g_LocalIndex == 0 || n > RB_MAXLOCALN)
         return NULL;
@@ -4737,29 +4770,6 @@ static __attribute__((noinline)) int RBReturn(void)
 
 /* FOR's and DO's stack work, once a loop: in flash, as RBRun's RAM is the
    stack's (see the design's notes on the stack). */
-// RC_FORP: cmd_for's stack work before its values, for the variable at vptr
-static __attribute__((noinline)) void RBForPush(void *vptr, int vartype)
-{
-    int i;
-    for (i = 0; i < g_forindex; i++)
-        if (g_forstack[i].var == vptr && g_forstack[i].level == g_LocalIndex)
-        { // the loop variable is already in the stack: remove it
-            while (i < g_forindex - 1)
-            {
-                g_forstack[i] = g_forstack[i + 1];
-                i++;
-            }
-            g_forindex--;
-            break;
-        }
-    if (g_forindex == ForLimit)
-        error("Too many nested FOR loops");
-    g_forstack[g_forindex].var = vptr;
-    g_forstack[g_forindex].vartype = vartype; // the loop variable's type
-    g_forstack[g_forindex].level = g_LocalIndex;
-    g_forindex++; // incase functions use for loops
-}
-
 // RC_FORT: cmd_for after its values, TO at v[0] and STEP at v[1]; forptr is
 // the FOR's nextstmt + 1 and pc the keys of its NEXT and after it.  True if
 // the loop is done before it starts (nextstmt is then after its NEXT).
@@ -4773,6 +4783,8 @@ static __attribute__((noinline)) int RBForStart(union cell *v, unsigned char *fo
     memcpy(&fs->tovalue, &v[0], 8);
     fs->forptr = forptr;
     fs->nextptr = RBImage(pc[0] | ((uint32_t)pc[1] << 16));
+    ForSettle();
+    fs = &g_forstack[g_forindex];
     if (fs->vartype & T_INT)
         test = (fs->stepvalue.i >= 0 && *(long long int *)fs->var > fs->tovalue.i) || (fs->stepvalue.i < 0 && *(long long int *)fs->var < fs->tovalue.i);
     else
@@ -4867,7 +4879,7 @@ static inline __attribute__((always_inline)) int RBBindAll(const uint16_t *c, un
    the text evaluator would find them after the call.  One that no longer
    holds cannot go to the fallback, which would make the call again. */
 static __attribute__((noinline)) void RBRebind(const uint16_t *r, union cell **slot)
-{ // (slot may be the record's bind cache: its stamp is then already out of date)
+{
     const uint16_t *c = r + RB_HDR(r) + 1;
     unsigned int nb = *c++, j, had = 0;
     for (j = 0; j < nb; j++)
@@ -4922,6 +4934,7 @@ again:
     clsave = NULL;
     c = r + RB_HDR(r) + 1;
     nw = r[RB_HDR(r) - 1];
+    nextstmt = e + (nw >> 8); // the statement's end, as RBExec has it: CONTINUE after an error in it goes on from there
     sp = st;
     nb = *c++;
     stamp = (uint16_t *)c;
@@ -5202,12 +5215,12 @@ again:
             RBNEXT();
         }
     L_EXITFOR: // cmd_exitfor
-            if (g_forindex == 0)
-                goto fail; // "No FOR loop is in effect": the fallback raises it
+            if (g_forindex == 0 || g_forstack[g_forindex - 1].level != g_LocalIndex || g_forstack[g_forindex - 1].forptr == ForHalf)
+                goto fail; // "No FOR loop is in effect": the fallback raises it (or a GOSUB's, or a FOR whose values failed: ForTop)
             nextstmt = g_forstack[--g_forindex].nextptr;
             goto exited;
     L_EXITDO: // cmd_exit
-            if (g_doindex == 0)
+            if (g_doindex == 0 || g_dostack[g_doindex - 1].level != g_LocalIndex)
                 goto fail;
             nextstmt = g_dostack[--g_doindex].loopptr;
     exited: // past the NEXT or LOOP
@@ -5361,8 +5374,8 @@ again:
             t = (const uint16_t *)(pc[0] | ((uint32_t)pc[1] << 16)); // its record.  nextstmt is
             RBCode++;                                                 // left: the chain sets it from
             goto jumped;                                              // the record, RBTail too
-    L_FORP: // cmd_for before its values (RBForPush)
-            RBForPush(slotp[w >> 8], *pc++);
+    L_FORP: // cmd_for before its values
+            ForPush(slotp[w >> 8], *pc++, e + (nw >> 8) + 1);
             RBNEXT();
     L_FORT: // cmd_for after its values (RBForStart)
             sp -= 2;
@@ -5441,6 +5454,11 @@ again:
     L_FCALL: // DefinedSubFun for a FUNCTION (RBCallFun): its value replaces the arguments
         {
             union cell res;
+            if (slotp != slot)
+            { // the call can reach this statement again a level deeper, which binds the record's cache to its own variables
+                memcpy(slot, slotp, r[RB_HDR(r) + 1] * sizeof(slot[0])); // (nb of them)
+                slotp = slot;
+            }
             RBCALLOUT();
             if (!RBCallFun(pc, w >> 8, slotp, sp - pc[1], &res, r))
                 goto fail;
@@ -5455,8 +5473,8 @@ again:
                 goto fail;
             goto done;
     L_CONTFOR: // cmd_continue sends nextstmt to the loop's NEXT, whose cmd_next runs here
-            if (g_forindex == 0)
-                goto fail; // "No FOR loop is in effect"
+            if (g_forindex == 0 || g_forstack[g_forindex - 1].level != g_LocalIndex || g_forstack[g_forindex - 1].forptr == ForHalf)
+                goto fail; // "No FOR loop is in effect" (see L_EXITFOR)
             nxcl = g_forstack[g_forindex - 1].nextptr + sizeof(CommandToken);
             skipspace(nxcl);
             nxend = g_forstack[g_forindex - 1].nextptr;
@@ -5476,8 +5494,8 @@ again:
                 if (q == cl)
                     break;
             }
-            if (i < 0)
-                goto fail; // "Cannot find a matching FOR": the fallback raises it
+            if (i < 0 || g_forstack[i].var == NULL)
+                goto fail; // "Cannot find a matching FOR", or its variable was erased: the fallback raises it
             nextstmt = nxend;
         nextloop:
             if (g_forstack[i].vartype & T_INT)
@@ -5503,7 +5521,11 @@ again:
                     q = g_forstack[i].nextptr + sizeof(CommandToken);
                     skipspace(q);
                     if (q == cl && g_forstack[i].level == g_LocalIndex)
+                    {
+                        if (g_forstack[i].var == NULL)
+                            goto fail;
                         goto nextloop; // (only this level's: see cmd_next)
+                    }
                 }
             }
             else
@@ -5559,7 +5581,7 @@ jumped: // t is the next record.  nextstmt may not be its text (L_END, a GOTO): 
         {
             r = t;
             co &= 1; // the globals are as tested; a generation to recompute stays
-            e = nextstmt = RBImage(RBKeyAt(r)); // the tail's nextstmt, which nothing moved
+            e = RBImage(RBKeyAt(r));
             if (r[0] & RB_LINESTART)
             { // RunStream's line bookkeeping (TRACE is off)
                 CurrentLinePtr = e;
@@ -5577,22 +5599,6 @@ fail:
     return NULL;
 #undef RBNEXT
 #undef RBCALLOUT
-}
-
-// RBExec while ON ERROR SKIP/IGNORE is in force: an error in the statement
-// comes back here, as it does to the text loop's setjmp, and the statement
-// counts as run.  Its own frame holds the jmp_buf's registers.  In flash:
-// RBExec is folded into RunStream, which saves a frame on every FUNCTION
-// level the text path nests, and this is its copy for the rare case.
-static __attribute__((noinline)) unsigned char *RBExecSkip(const uint16_t *r, unsigned char *e)
-{
-    int save = g_LocalIndex, depth = ExecDepth;
-    if (setjmp(ErrNext) == 0)
-        return RBExec(r, e);
-    g_LocalIndex = save; // clean up after the error, as the text loop does
-    ExecDepth = depth;
-    ClearTempMemory();
-    return e + ((r[3] & 0xFF) == RB_OP_CMD ? r[5] >> 8 : r[4] >> 8);
 }
 
 unsigned char *RBRAM(RunStream)(unsigned char *p)
@@ -5657,7 +5663,11 @@ unsigned char *RBRAM(RunStream)(unsigned char *p)
             }
             goto leave;
         }
-        end = OptionErrorSkip == 0 ? RBExec(r, entry) : RBExecSkip(r, entry);
+        // an error that is skipped goes to ExecuteProgram, which carries on from nextstmt
+        // (the levels at every statement: a FUNCTION in it can give the ON ERROR)
+        SkipLevels = g_LocalIndex | (gosubindex << 16);
+        end = RBExec(r, entry);
+        SkipLevels = -1; // it is over: an error in its tail undoes nothing
         // where next: the next record, the record of a jump's target, or the text loop
         if (nextstmt == end)
         { // the next record, past any IF parts (reached only by cmd_if's jump)

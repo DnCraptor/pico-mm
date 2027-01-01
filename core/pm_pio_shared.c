@@ -575,9 +575,9 @@ void pm_pio_dma_stop_hw(int tx)
         error("PIO DMA channel owned by resident C");
     ch=tx ? dma_tx_chan : dma_rx_chan;
     c2=tx ? dma_tx_chan2 : dma_rx_chan2;
-    dma_hw->abort=(1u<<ch)|(1u<<c2);
-    if (dma_channel_is_busy(ch)) dma_channel_abort(ch);
-    if (dma_channel_is_busy(c2)) dma_channel_abort(c2);
+    /* Disabled first, then stopped: stopped while enabled, one of the pair
+     * can start the other again (RP2350-E5; upstream's DMAPairStop). */
+    DMAPairStop((int)ch,(int)c2);
     /* DMA may no longer use the restart word after both channels abort. */
     if (tx) pio_dma_tx_address = NULL;
     else pio_dma_rx_address = NULL;
