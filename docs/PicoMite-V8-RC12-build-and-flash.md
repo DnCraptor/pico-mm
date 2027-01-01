@@ -2,7 +2,7 @@
 
 **Integration baseline:** fork `23d5a1d` (RC11) merged with upstream `91f6068`.
 **Firmware:** 8.00.00RC11 and the one upstream commit after it.
-**Measurements:** 31 December 2026, 31 named CMake configurations and the separate `M2P2VGA4` build.
+**Measurements:** 31 December 2026 and 1 January 2027 (UTC), 31 named CMake configurations and the separate `M2P2VGA4` build.
 **Tools:** arm-none-eabi GCC 13.3.1 (xPack, Linux), Pico SDK 2.3.1, TinyUSB efab607b8 with the five patches in `tinyusb-patches/`.
 
 ## Build procedure
